@@ -13,7 +13,6 @@ Branch `agentic-upgrade`. Source of truth for the product: `docs/HANDOFF_REPORT.
   - `backend/app/agents/providers.py` builds Strands models; `/v1/agent/status`; Settings page shows provider/model/reachability.
   - Model: `qwen3:4b-instruct` (Qwen3-4B-Instruct-2507, Apache-2.0), Ollama 0.40.23, 2.9 GB resident, 100% GPU.
   - Thinking variant `qwen3:4b` rejected (token limit, 13.5 s). Untrusted field text fenced (`app/agents/safety.py`).
-
 - P0.2 four agents (17 Dec):
   - `backend/app/agents/workflow.py`: Supervisor -> Field Intelligence -> Optimiser -> Verifier on Strands; typed outputs; turn, tool-call and time limits; 1 retry; cancel; labelled deterministic fallback per step.
   - Code guarantees the three specialist steps run in order and the solver runs even if a model skips it.
