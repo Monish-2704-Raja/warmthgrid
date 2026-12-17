@@ -1,0 +1,5 @@
+-r requirements.txt
+uvicorn[standard]
+pytest
+pytest-asyncio
+moto[dynamodb,s3,sns]

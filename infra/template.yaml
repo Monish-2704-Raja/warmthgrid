@@ -1,0 +1,289 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  WarmthGrid — winter-relief intelligence API. HTTP API (API Gateway) → Lambda
+  (container image, FastAPI + SciPy), DynamoDB single table, S3 snapshots,
+  EventBridge schedule, SNS alerts, optional Cognito JWT auth, Bedrock via Strands.
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+  EnableAuth:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: "true = Cognito JWT authorizer (required for anything beyond a private demo)."
+  CorsOrigin:
+    Type: String
+    Default: http://localhost:3000
+    Description: Amplify app URL, e.g. https://main.d123.amplifyapp.com
+  AgentMode:
+    Type: String
+    Default: auto
+    AllowedValues: [auto, bedrock, deterministic]
+  BedrockModelId:
+    Type: String
+    Default: us.anthropic.claude-sonnet-4-20250514-v1:0
+  BedrockRegion:
+    Type: String
+    Default: us-east-1
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional coordinator e-mail for cold-night SNS alerts.
+
+Conditions:
+  AuthOn: !Equals [!Ref EnableAuth, "true"]
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  IsProd: !Equals [!Ref Stage, prod]
+
+Globals:
+  Function:
+    Architectures: [arm64]
+    Tracing: Active
+    Environment:
+      Variables:
+        WG_ENV: aws
+        WG_STORAGE: dynamodb
+        WG_TABLE_NAME: !Ref Table
+        WG_SNAPSHOT_BUCKET: !Ref SnapshotBucket
+        WG_ALERT_TOPIC_ARN: !Ref AlertTopic
+        WG_AWS_REGION: !Ref AWS::Region
+        WG_AUTH_MODE: !If [AuthOn, jwt, demo]
+        WG_ALLOW_DEMO_AUTH_IN_AWS: !If [AuthOn, "false", "true"]  # explicit opt-in for a private demo stack
+        WG_CORS_ORIGINS: !Ref CorsOrigin
+        WG_AGENT_MODE: !Ref AgentMode
+        WG_BEDROCK_MODEL_ID: !Ref BedrockModelId
+        WG_BEDROCK_REGION: !Ref BedrockRegion
+        WG_ALLOW_RESET: !If [IsProd, "false", "true"]
+        WG_LOG_LEVEL: INFO
+
+Resources:
+  # ---------------------------------------------------------------- data
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub warmthgrid-${Stage}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: PK, AttributeType: S }
+        - { AttributeName: SK, AttributeType: S }
+      KeySchema:
+        - { AttributeName: PK, KeyType: HASH }
+        - { AttributeName: SK, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: expires, Enabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      SSESpecification: { SSEEnabled: true }
+
+  SnapshotBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+      VersioningConfiguration: { Status: Enabled }
+      LifecycleConfiguration:
+        Rules:
+          - { Id: expire-snapshots, Status: Enabled, Prefix: snapshots/, ExpirationInDays: 90, NoncurrentVersionExpiration: { NoncurrentDays: 30 } }
+
+  SnapshotBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SnapshotBucket
+      PolicyDocument:
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt SnapshotBucket.Arn, !Sub "${SnapshotBucket.Arn}/*"]
+            Condition: { Bool: { aws:SecureTransport: "false" } }
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub warmthgrid-alerts-${Stage}
+      KmsMasterKeyId: alias/aws/sns
+
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties: { TopicArn: !Ref AlertTopic, Protocol: email, Endpoint: !Ref AlertEmail }
+
+  # ---------------------------------------------------------------- auth
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Condition: AuthOn
+    Properties:
+      UserPoolName: !Sub warmthgrid-${Stage}
+      AdminCreateUserConfig: { AllowAdminCreateUserOnly: true }
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      MfaConfiguration: OPTIONAL
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      Policies:
+        PasswordPolicy: { MinimumLength: 12, RequireLowercase: true, RequireUppercase: true, RequireNumbers: true, RequireSymbols: false }
+      Schema:
+        - { Name: role, AttributeDataType: String, Mutable: true }
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: AuthOn
+    Properties:
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      ReadAttributes: [email, custom:role]
+      WriteAttributes: [email]  # users cannot change their own role
+
+  CoordinatorGroup: { Type: AWS::Cognito::UserPoolGroup, Condition: AuthOn, Properties: { GroupName: coordinator, UserPoolId: !Ref UserPool, Precedence: 1 } }
+  FieldGroup: { Type: AWS::Cognito::UserPoolGroup, Condition: AuthOn, Properties: { GroupName: field_volunteer, UserPoolId: !Ref UserPool, Precedence: 2 } }
+  ViewerGroup: { Type: AWS::Cognito::UserPoolGroup, Condition: AuthOn, Properties: { GroupName: viewer, UserPoolId: !Ref UserPool, Precedence: 3 } }
+
+  # ---------------------------------------------------------------- api
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref Stage
+      DefaultRouteSettings: { ThrottlingBurstLimit: 50, ThrottlingRateLimit: 25 }
+      CorsConfiguration:
+        AllowOrigins: [!Ref CorsOrigin]
+        AllowMethods: [GET, POST, PUT, OPTIONS]
+        AllowHeaders: [Content-Type, Authorization, If-Match, Idempotency-Key, X-Request-Id, X-Demo-Role, X-Demo-User]
+        MaxAge: 600
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiAccessLogs.Arn
+        Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","method":"$context.httpMethod","path":"$context.path","status":"$context.status","latency":"$context.responseLatency"}'
+      Auth: !If
+        - AuthOn
+        - DefaultAuthorizer: Cognito
+          Authorizers:
+            Cognito:
+              IdentitySource: $request.header.Authorization
+              JwtConfiguration:
+                issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+                audience: [!Ref UserPoolClient]
+        - !Ref AWS::NoValue
+
+  ApiAccessLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /warmthgrid/${Stage}/api-access
+      RetentionInDays: 30
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      DockerContext: ../backend
+      Dockerfile: Dockerfile.lambda
+      DockerTag: python3.12-v1
+    Properties:
+      PackageType: Image
+      ImageConfig: { Command: [app.lambda_handler.api] }
+      MemorySize: 1024
+      Timeout: 29
+      LoggingConfig: { LogFormat: JSON, LogGroup: !Ref ApiLogs }
+      Events:
+        Health:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /health, Method: GET, Auth: { Authorizer: NONE } }
+        Proxy:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: "/{proxy+}", Method: ANY }
+      Policies:
+        - Statement:
+            - Sid: TableAccess
+              Effect: Allow
+              # TransactWriteItems is authorised per item (PutItem on this table); no wildcard needed.
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem, dynamodb:Query]
+              Resource: !GetAtt Table.Arn
+            - Sid: BedrockExplain
+              Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+              Resource:
+                - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/*
+                - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/${BedrockModelId}
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /warmthgrid/${Stage}/api
+      RetentionInDays: 30
+
+  # ---------------------------------------------------------------- schedule
+  ScheduledFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      DockerContext: ../backend
+      Dockerfile: Dockerfile.lambda
+      DockerTag: python3.12-v1
+    Properties:
+      PackageType: Image
+      ImageConfig: { Command: [app.lambda_handler.scheduled] }
+      MemorySize: 1024
+      Timeout: 60
+      LoggingConfig: { LogFormat: JSON, LogGroup: !Ref ScheduledLogs }
+      Environment: { Variables: { WG_AGENT_MODE: deterministic } }
+      Events:
+        Every30Minutes:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(30 minutes)
+            Description: Refresh Open-Meteo forecast, snapshot the situation to S3, alert on severe nights.
+            RetryPolicy: { MaximumRetryAttempts: 2 }
+      Policies:
+        - Statement:
+            - Effect: Allow
+              # PutItem only for first-run seeding of an empty table.
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem]
+              Resource: !GetAtt Table.Arn
+            - Effect: Allow
+              Action: [s3:PutObject]
+              Resource: !Sub ${SnapshotBucket.Arn}/snapshots/*
+            - Effect: Allow
+              Action: [sns:Publish]
+              Resource: !Ref AlertTopic
+
+  ScheduledLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /warmthgrid/${Stage}/scheduled
+      RetentionInDays: 30
+
+  ApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: WarmthGrid API Lambda errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref ApiFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+Outputs:
+  ApiUrl:
+    Description: Set as NEXT_PUBLIC_API_URL in Amplify
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}
+  TableName: { Value: !Ref Table }
+  SnapshotBucketName: { Value: !Ref SnapshotBucket }
+  AlertTopicArn: { Value: !Ref AlertTopic }
+  UserPoolId: { Condition: AuthOn, Value: !Ref UserPool }
+  UserPoolClientId: { Condition: AuthOn, Value: !Ref UserPoolClient }

@@ -1,0 +1,25 @@
+version = 0.1
+
+[default.global.parameters]
+stack_name = "warmthgrid-dev"
+
+[default.build.parameters]
+use_container = false
+cached = true
+
+[default.deploy.parameters]
+region = "ap-south-1"
+capabilities = "CAPABILITY_IAM"
+resolve_s3 = true
+resolve_image_repos = true
+confirm_changeset = true
+parameter_overrides = "Stage=dev EnableAuth=true AgentMode=auto"
+
+[prod.deploy.parameters]
+stack_name = "warmthgrid-prod"
+region = "ap-south-1"
+capabilities = "CAPABILITY_IAM"
+resolve_s3 = true
+resolve_image_repos = true
+confirm_changeset = true
+parameter_overrides = "Stage=prod EnableAuth=true AgentMode=auto"

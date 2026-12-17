@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+/* WarmthGrid design tokens — night-operations palette.
+   Semantic names only; components never use raw hex. */
+@theme {
+  --color-ink: #0f1316;          /* app background: deep charcoal */
+  --color-graphite: #161b1f;     /* primary surface */
+  --color-graphite-2: #1c2227;   /* raised surface / hover */
+  --color-line: #262e34;         /* hairlines */
+  --color-line-strong: #34404a;
+  --color-fg: #e6eaed;           /* soft white */
+  --color-fg-muted: #93a1ad;     /* muted slate (≥ 6:1 on graphite) */
+  --color-fg-faint: #808d99;     /* captions; ≥ 4.5:1 on ink, graphite and graphite-2 */
+  --color-emerald: #34c38f;
+  --color-emerald-strong: #5fd9aa;
+  --color-emerald-wash: #12291f;
+  --color-amber: #f0a73a;
+  --color-amber-wash: #2c2212;
+  --color-red: #ec5a5f;
+  --color-red-wash: #2e1617;
+  --color-sky: #7fb5e0;          /* temperature line / informational */
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-ink);
+  }
+  body {
+    @apply bg-ink text-fg font-sans antialiased;
+    font-feature-settings: "ss01", "cv11";
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-emerald-strong);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  ::selection {
+    background: var(--color-emerald-wash);
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+/* MapLibre controls in the dark palette */
+.maplibregl-ctrl-group {
+  background: var(--color-graphite) !important;
+  border: 1px solid var(--color-line) !important;
+  box-shadow: none !important;
+}
+.maplibregl-ctrl-group button + button {
+  border-top-color: var(--color-line) !important;
+}
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(0.85);
+}
+.maplibregl-ctrl-attrib {
+  background: rgba(15, 19, 22, 0.75) !important;
+  color: var(--color-fg-muted) !important;
+  font-size: 10px;
+}
+.maplibregl-ctrl-attrib a {
+  color: var(--color-fg-muted) !important;
+}
+.maplibregl-popup-content {
+  background: var(--color-graphite-2) !important;
+  color: var(--color-fg);
+  border: 1px solid var(--color-line-strong);
+  border-radius: 8px !important;
+  padding: 10px 12px !important;
+  font-family: var(--font-sans);
+}
+.maplibregl-popup-tip {
+  border-top-color: var(--color-line-strong) !important;
+  border-bottom-color: var(--color-line-strong) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

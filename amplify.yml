@@ -1,0 +1,21 @@
+# AWS Amplify Hosting build spec (monorepo: app lives in web/).
+# Set NEXT_PUBLIC_API_URL in the Amplify console to the SAM output ApiUrl.
+version: 1
+applications:
+  - appRoot: web
+    frontend:
+      phases:
+        preBuild:
+          commands:
+            - npm ci
+        build:
+          commands:
+            - npm run build
+      artifacts:
+        baseDirectory: .next
+        files:
+          - "**/*"
+      cache:
+        paths:
+          - node_modules/**/*
+          - .next/cache/**/*

@@ -1,0 +1,363 @@
+"""Application service layer: orchestrates engines, enforces the dispatch
+state machine, inventory invariants, idempotency and audit logging."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import uuid
+from datetime import datetime, timezone
+
+from app.data.seed import build_seed
+from app.domain.models import (
+    Assessment, AuditEvent, DeliveryConfirm, DispatchLine, DispatchPlan, DispatchStatus, Location, LocationKind,
+    Observation, ObservationCreate, OperationalSettings, OptimisationRun, Role, WeatherSnapshot,
+)
+from app.engines import allocation
+from app.engines.assessment import assess
+from app.engines.scenarios import SCENARIOS, get_scenario
+from app.engines.weather import WeatherService
+from app.services.repository import ConflictError, NotFoundError, Repository
+
+log = logging.getLogger("warmthgrid.platform")
+
+
+class ForbiddenError(Exception):
+    pass
+
+
+class ValidationFailed(Exception):
+    pass
+
+
+class Principal:
+    def __init__(self, user_id: str, role: Role):
+        self.user_id, self.role = user_id, role
+
+    def require(self, *roles: Role) -> None:
+        if self.role not in roles and self.role != Role.ADMIN:
+            raise ForbiddenError(f"role '{self.role.value}' may not perform this action")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _id(prefix: str) -> str:
+    return f"{prefix}-{uuid.uuid4().hex[:10].upper()}"
+
+
+ACTIVE_PLAN_STATES = {DispatchStatus.PROPOSED, DispatchStatus.APPROVED, DispatchStatus.DISPATCHED,
+                      DispatchStatus.PARTIALLY_DELIVERED}
+
+
+class Platform:
+    def __init__(self, repo: Repository, weather: WeatherService):
+        self.repo, self.weather = repo, weather
+
+    # ------------------------------------------------------------------ audit
+    def audit(self, p: Principal, action: str, entity: str, entity_id: str, **detail) -> None:
+        ev = AuditEvent(id=_id("EVT"), at=_now(), actor=p.user_id, role=p.role.value, action=action,
+                        entity=entity, entity_id=entity_id, detail=detail)
+        self.repo.add_audit(ev)
+        log.info("audit", extra={"action": action, "entity": entity, "entity_id": entity_id, "actor": p.user_id})
+
+    # ------------------------------------------------------------------ idempotency
+    def idempotent(self, key: str | None, scope: str, payload: dict, fn):
+        """Run fn once per (scope, key). Same key + same payload → stored result; different payload → conflict."""
+        if not key:
+            return fn()
+        if len(key) > 128:
+            raise ValidationFailed("Idempotency-Key too long")
+        full = f"{scope}:{key}"
+        fp = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+        existing = self.repo.get_idempotent(full)
+        if existing:
+            if existing["fingerprint"] != fp:
+                raise ConflictError("Idempotency-Key reused with a different request body")
+            return existing["result"]
+        result = fn()
+        self.repo.put_idempotent(full, {"fingerprint": fp, "result": result})
+        return result
+
+    # ------------------------------------------------------------------ situational picture
+    def scenario(self):
+        return get_scenario(self.repo.get_scenario())
+
+    def weather_now(self) -> WeatherSnapshot:
+        return self.weather.for_scenario(self.scenario())
+
+    def latest_observations(self) -> dict[str, Observation]:
+        latest: dict[str, Observation] = {}
+        for o in self.repo.list_observations():  # newest first
+            latest.setdefault(o.location_id, o)
+        return latest
+
+    def assessments(self, settings: OperationalSettings | None = None) -> tuple[WeatherSnapshot, list[Assessment]]:
+        w = self.weather_now()
+        s = settings or self.repo.get_settings()
+        return w, assess(self.repo.list_locations(), self.latest_observations(), w, self.scenario(), s, _now())
+
+    def overview(self) -> dict:
+        w, a = self.assessments()
+        plans = self.repo.list_plans()
+        sites = [x for x in a if x.kind != LocationKind.DEPOT]
+        known = [x for x in sites if x.expected_people is not None]
+        lines = [ln for p in plans for ln in p.lines]
+        return {
+            "scenario": self.scenario().model_dump(),
+            "weather": {"severity": w.severity, "tonight_min_c": w.tonight_min_c, "source": w.source,
+                        "simulated": w.simulated, "imd_reference": w.imd_reference, "fetched_at": w.fetched_at,
+                        "stale": w.stale, "current_temp_c": w.current_temp_c, "label": w.weather_label},
+            "registered_locations": {"total": len(a), "shelters": sum(x.kind == LocationKind.SHELTER for x in a),
+                                     "street": sum(x.kind == LocationKind.STREET for x in a),
+                                     "depots": sum(x.kind == LocationKind.DEPOT for x in a)},
+            "people_expected": sum(x.expected_people or 0 for x in known),
+            "people_without_blankets": sum(x.gap or 0 for x in known),
+            "unknown_demand_sites": sum(x.gap_status == "UNKNOWN" for x in sites),
+            "inventory": {"total_blankets": sum(int(x.stock.value or 0) for x in a),
+                          "dispatchable_verified": sum(x.surplus for x in a if x.supply_eligible),
+                          "blocked_unverified": sum(x.surplus for x in a if x.surplus and not x.supply_eligible)},
+            "shortage_locations": sum(x.gap_status == "SHORTAGE" for x in a),
+            "critical_locations": sum(x.priority_tier == "CRITICAL" for x in a),
+            "pending_approvals": sum(p.status == DispatchStatus.PROPOSED for p in plans),
+            "in_transit_lines": sum(ln.status == "IN_TRANSIT" for ln in lines),
+            "confirmed_deliveries": sum(ln.status == "DELIVERED" for ln in lines),
+            "blankets_delivered": sum(ln.delivered_quantity or 0 for ln in lines if ln.status == "DELIVERED"),
+            "data_warnings": sum(len(x.warnings) for x in a),
+            "simulated_data": True,
+        }
+
+    def data_quality(self) -> dict:
+        _, a = self.assessments()
+        s = self.repo.get_settings()
+        counts: dict[str, dict[str, int]] = {"headcount": {}, "stock": {}}
+        for x in a:
+            counts["headcount"][x.headcount.provenance.value] = counts["headcount"].get(x.headcount.provenance.value, 0) + 1
+            counts["stock"][x.stock.provenance.value] = counts["stock"].get(x.stock.provenance.value, 0) + 1
+        issues = [{"location_id": x.location_id, "name": x.name, "kind": x.kind, "confidence": x.confidence,
+                   "headcount": x.headcount, "stock": x.stock, "warnings": x.warnings}
+                  for x in sorted(a, key=lambda x: x.confidence)]
+        pending = [o for o in self.repo.list_observations() if not o.verified]
+        return {"thresholds": {"fresh_hours": s.fresh_hours, "stale_hours": s.stale_hours},
+                "provenance_counts": counts, "locations": issues,
+                "unverified_reports": [o.model_dump(mode="json") for o in pending[:50]],
+                "weather": {"source": self.weather.last_error is None and "open-meteo" or "fallback",
+                            "last_error": self.weather.last_error},
+                "mean_confidence": round(sum(x.confidence for x in a) / len(a), 3) if a else None}
+
+    # ------------------------------------------------------------------ observations
+    def submit_observation(self, p: Principal, body: ObservationCreate) -> Observation:
+        p.require(Role.FIELD, Role.COORDINATOR)
+        loc = self.repo.get_location(body.location_id)
+        if loc.kind == LocationKind.DEPOT:
+            raise ValidationFailed("Collection points have no residents; submit stock counts instead")
+        observed_at = body.observed_at or _now()
+        if observed_at.tzinfo is None:
+            observed_at = observed_at.replace(tzinfo=timezone.utc)
+        if observed_at > _now():
+            raise ValidationFailed("observed_at cannot be in the future")
+        if loc.kind != LocationKind.STREET and body.blankets_observed is not None:
+            raise ValidationFailed("Managed inventory changes only through delivery confirmation or a stock count")
+        obs = Observation(id=_id("OBS"), location_id=loc.id, headcount=body.headcount,
+                          blankets_observed=body.blankets_observed, observed_at=observed_at, reporter=p.user_id,
+                          verified=False, notes=body.notes, simulated=False)
+        self.repo.put_observation(obs)
+        if loc.kind == LocationKind.STREET and body.blankets_observed is not None:
+            # a street count is an observation of blankets in people's hands, not managed stock
+            self.repo.put_location(loc.model_copy(update={"stock": body.blankets_observed}), loc.version)
+        self.audit(p, "observation.submitted", "observation", obs.id, location_id=loc.id, headcount=obs.headcount,
+                   blankets_observed=obs.blankets_observed)
+        return obs
+
+    def verify_observation(self, p: Principal, obs_id: str) -> Observation:
+        p.require(Role.COORDINATOR)
+        obs = self.repo.get_observation(obs_id)
+        if obs.verified:
+            raise ConflictError("observation already verified")
+        obs = obs.model_copy(update={"verified": True, "verified_by": p.user_id})
+        self.repo.put_observation(obs)
+        self.audit(p, "observation.verified", "observation", obs.id, location_id=obs.location_id)
+        return obs
+
+    def record_stock_count(self, p: Principal, loc_id: str, stock: int, version: int) -> Location:
+        p.require(Role.COORDINATOR)
+        loc = self.repo.get_location(loc_id)
+        if loc.kind == LocationKind.STREET:
+            raise ValidationFailed("Street sites have no managed stock; submit a field observation")
+        new = self.repo.put_location(loc.model_copy(update={"stock": stock, "stock_verified": True,
+                                                            "stock_counted_at": _now()}), version)
+        self.audit(p, "inventory.counted", "location", loc_id, before=loc.stock, after=stock)
+        return new
+
+    # ------------------------------------------------------------------ settings & scenarios
+    def set_scenario(self, p: Principal, scenario_id: str) -> dict:
+        p.require(Role.COORDINATOR)
+        if scenario_id not in SCENARIOS:
+            raise ValidationFailed(f"unknown scenario {scenario_id}")
+        before = self.repo.get_scenario()
+        self.repo.put_scenario(scenario_id)
+        self.audit(p, "scenario.changed", "scenario", scenario_id, before=before)
+        return SCENARIOS[scenario_id].model_dump()
+
+    def update_settings(self, p: Principal, s: OperationalSettings) -> OperationalSettings:
+        p.require(Role.COORDINATOR)
+        if s.stale_hours < s.fresh_hours:
+            raise ValidationFailed("stale_hours must be ≥ fresh_hours")
+        ids = {x.id for x in self.repo.list_locations()}
+        unknown = set(s.approved_unverified_sources) - ids
+        if unknown:
+            raise ValidationFailed(f"unknown source ids: {sorted(unknown)}")
+        before = self.repo.get_settings()
+        self.repo.put_settings(s)
+        self.audit(p, "settings.updated", "settings", "operational",
+                   changed={k: v for k, v in s.model_dump().items() if before.model_dump().get(k) != v})
+        return s
+
+    # ------------------------------------------------------------------ optimisation
+    def optimise(self, p: Principal, approved_unverified: list[str]) -> OptimisationRun:
+        p.require(Role.COORDINATOR)
+        s = self.repo.get_settings()
+        if approved_unverified:
+            s = s.model_copy(update={"approved_unverified_sources":
+                                     sorted(set(s.approved_unverified_sources) | set(approved_unverified))})
+        _, a = self.assessments(s)
+        r = allocation.run_all(a, s)
+        run = OptimisationRun(id=_id("RUN"), created_at=_now(), created_by=p.user_id,
+                              scenario_id=self.scenario().id, **r)
+        self.repo.put_run(run)
+        self.audit(p, "optimisation.run", "run", run.id, solver=run.solver, status=run.solver_status,
+                   fallback=run.fallback_used, approved_unverified=approved_unverified, digest=run.inputs_digest)
+        return run
+
+    # ------------------------------------------------------------------ dispatch workflow
+    def _reserved(self, exclude_plan: str | None = None) -> dict[str, int]:
+        """Blankets committed to approved-but-undelivered lines, per source."""
+        res: dict[str, int] = {}
+        for plan in self.repo.list_plans():
+            if plan.id == exclude_plan or plan.status not in {DispatchStatus.APPROVED, DispatchStatus.DISPATCHED,
+                                                               DispatchStatus.PARTIALLY_DELIVERED}:
+                continue
+            for ln in plan.lines:
+                if ln.status in ("PENDING", "IN_TRANSIT"):
+                    res[ln.source_id] = res.get(ln.source_id, 0) + ln.quantity
+        return res
+
+    def create_plan(self, p: Principal, run_id: str) -> DispatchPlan:
+        p.require(Role.COORDINATOR)
+        run = self.repo.get_run(run_id)
+        for other in self.repo.list_plans():
+            if other.run_id == run_id and other.status in ACTIVE_PLAN_STATES:
+                raise ConflictError(f"run {run_id} already has active plan {other.id} (duplicate dispatch protection)")
+        if not run.optimised.lines:
+            raise ValidationFailed("optimisation produced no movements — nothing to dispatch")
+        names = {x.id: x.name for x in self.repo.list_locations()}
+        lines = [DispatchLine(id=f"L{k + 1:02d}", source_id=ln.source_id, source_name=names.get(ln.source_id, ln.source_id),
+                              destination_id=ln.destination_id, destination_name=names.get(ln.destination_id, ln.destination_id),
+                              quantity=ln.quantity, distance_km=ln.distance_km)
+                 for k, ln in enumerate(run.optimised.lines)]
+        m = run.optimised.metrics
+        plan = DispatchPlan(id=_id("DSP"), run_id=run.id, scenario_id=run.scenario_id, status=DispatchStatus.PROPOSED,
+                            created_at=_now(), created_by=p.user_id, lines=lines,
+                            summary=(f"{m.blankets_moved} blankets over {m.routes} routes; covers {m.people_covered}/"
+                                     f"{m.people_expected} expected people; {m.shortage_locations} sites still short."))
+        plan = self.repo.put_plan(plan, None)
+        self.audit(p, "dispatch.proposed", "dispatch", plan.id, run_id=run.id, lines=len(lines))
+        return plan
+
+    def _transition(self, p: Principal, plan_id: str, version: int, allowed: set[DispatchStatus],
+                    to: DispatchStatus, action: str, note: str | None = None, mutate=None) -> DispatchPlan:
+        plan = self.repo.get_plan(plan_id)
+        if plan.version != version:
+            raise ConflictError(f"plan is at version {plan.version}, you sent {version}; reload and retry")
+        if plan.status not in allowed:
+            raise ConflictError(f"cannot {action} a plan in status {plan.status.value}")
+        upd = {"status": to}
+        if mutate:
+            upd.update(mutate(plan))
+        new = self.repo.put_plan(plan.model_copy(update=upd), version)
+        self.audit(p, f"dispatch.{action}", "dispatch", plan_id, from_status=plan.status.value, to=to.value, note=note)
+        return new
+
+    def approve(self, p: Principal, plan_id: str, version: int, note: str | None) -> DispatchPlan:
+        p.require(Role.COORDINATOR)
+        plan = self.repo.get_plan(plan_id)
+        reserved = self._reserved(exclude_plan=plan_id)
+        locs = {x.id: x for x in self.repo.list_locations()}
+        need: dict[str, int] = {}
+        for ln in plan.lines:
+            need[ln.source_id] = need.get(ln.source_id, 0) + ln.quantity
+        short = [f"{sid}: needs {q}, available {locs[sid].stock - reserved.get(sid, 0)}"
+                 for sid, q in need.items() if locs[sid].stock - reserved.get(sid, 0) < q]
+        if short:
+            raise ConflictError("stock changed since optimisation — re-run the optimiser. " + "; ".join(short))
+        return self._transition(p, plan_id, version, {DispatchStatus.PROPOSED}, DispatchStatus.APPROVED, "approved", note,
+                                lambda pl: {"reviewed_by": p.user_id, "reviewed_at": _now(), "review_note": note})
+
+    def reject(self, p: Principal, plan_id: str, version: int, note: str | None) -> DispatchPlan:
+        p.require(Role.COORDINATOR)
+        return self._transition(p, plan_id, version, {DispatchStatus.PROPOSED}, DispatchStatus.REJECTED, "rejected", note,
+                                lambda pl: {"reviewed_by": p.user_id, "reviewed_at": _now(), "review_note": note})
+
+    def issue(self, p: Principal, plan_id: str, version: int) -> DispatchPlan:
+        p.require(Role.COORDINATOR)
+
+        def mutate(pl: DispatchPlan):
+            return {"lines": [ln.model_copy(update={
+                "status": "IN_TRANSIT",
+                "instruction": f"Load {ln.quantity} blankets at {ln.source_name}; deliver to {ln.destination_name} "
+                               f"(~{ln.distance_km} km est. road). Confirm the count on arrival."}) for ln in pl.lines]}
+
+        return self._transition(p, plan_id, version, {DispatchStatus.APPROVED}, DispatchStatus.DISPATCHED, "dispatched",
+                                mutate=mutate)
+
+    def cancel(self, p: Principal, plan_id: str, version: int, note: str | None) -> DispatchPlan:
+        p.require(Role.COORDINATOR)
+
+        def mutate(pl: DispatchPlan):
+            return {"lines": [ln if ln.status == "DELIVERED" else ln.model_copy(update={"status": "CANCELLED"})
+                              for ln in pl.lines]}
+
+        return self._transition(p, plan_id, version, {DispatchStatus.PROPOSED, DispatchStatus.APPROVED,
+                                                      DispatchStatus.DISPATCHED, DispatchStatus.PARTIALLY_DELIVERED},
+                                DispatchStatus.CANCELLED, "cancelled", note, mutate)
+
+    def confirm_delivery(self, p: Principal, plan_id: str, line_id: str, body: DeliveryConfirm) -> DispatchPlan:
+        p.require(Role.FIELD, Role.COORDINATOR)
+        plan = self.repo.get_plan(plan_id)
+        if plan.status not in {DispatchStatus.DISPATCHED, DispatchStatus.PARTIALLY_DELIVERED}:
+            raise ConflictError(f"plan is {plan.status.value}; deliveries can only be confirmed after dispatch")
+        line = next((ln for ln in plan.lines if ln.id == line_id), None)
+        if line is None:
+            raise NotFoundError(f"line {line_id} not found")
+        if line.status == "DELIVERED":
+            raise ConflictError("delivery already confirmed for this line (duplicate delivery protection)")
+        if line.status != "IN_TRANSIT":
+            raise ConflictError(f"line is {line.status}")
+        if body.delivered_quantity > line.quantity:
+            raise ValidationFailed(f"delivered quantity {body.delivered_quantity} exceeds dispatched {line.quantity}")
+        src = self.repo.get_location(line.source_id)
+        dst = self.repo.get_location(line.destination_id)
+        if src.stock < body.delivered_quantity:
+            raise ConflictError(f"source {src.id} holds only {src.stock} blankets")
+        q = body.delivered_quantity
+        new_lines = [ln.model_copy(update={"status": "DELIVERED", "delivered_quantity": q, "delivered_at": _now(),
+                                           "confirmed_by": p.user_id}) if ln.id == line_id else ln for ln in plan.lines]
+        done = all(ln.status in ("DELIVERED", "CANCELLED") for ln in new_lines)
+        new_plan = plan.model_copy(update={"lines": new_lines, "status": DispatchStatus.COMPLETED if done
+                                           else DispatchStatus.PARTIALLY_DELIVERED})
+        self.repo.commit_delivery(new_plan, plan.version, [
+            (src.model_copy(update={"stock": src.stock - q}), src.version),
+            (dst.model_copy(update={"stock": dst.stock + q}), dst.version),
+        ])
+        self.audit(p, "delivery.confirmed", "dispatch", plan_id, line_id=line_id, quantity=q,
+                   dispatched=line.quantity, source=src.id, source_stock_after=src.stock - q,
+                   destination=dst.id, destination_stock_after=dst.stock + q, note=body.note)
+        return self.repo.get_plan(plan_id)
+
+    # ------------------------------------------------------------------ admin
+    def reset_demo(self, p: Principal) -> None:
+        p.require(Role.COORDINATOR)
+        locs, obs = build_seed()
+        self.repo.reset(locs, obs)
+        self.audit(p, "demo.reset", "system", "seed")

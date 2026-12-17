@@ -1,0 +1,167 @@
+"use client";
+
+import { Check, PackageCheck, Truck, X } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Badge, Button, EmptyState, ErrorState, InlineError, Loading, PageHeader, Panel, cx } from "@/components/ui/primitives";
+import { api, newKey, useMutation, useResource, useRole } from "@/lib/api";
+import { ago, clock } from "@/lib/format";
+import type { AuditEvent, DispatchLine, Plan, PlanStatus } from "@/lib/types";
+
+const STEPS: { label: string; done: PlanStatus[] }[] = [
+  { label: "Proposed", done: ["PROPOSED", "APPROVED", "DISPATCHED", "PARTIALLY_DELIVERED", "COMPLETED"] },
+  { label: "Approved by coordinator", done: ["APPROVED", "DISPATCHED", "PARTIALLY_DELIVERED", "COMPLETED"] },
+  { label: "Instructions issued", done: ["DISPATCHED", "PARTIALLY_DELIVERED", "COMPLETED"] },
+  { label: "All deliveries confirmed", done: ["COMPLETED"] },
+];
+const statusTone: Record<PlanStatus, "ok" | "warn" | "crit" | "info" | "muted"> = {
+  PROPOSED: "warn", APPROVED: "info", DISPATCHED: "info", PARTIALLY_DELIVERED: "info", COMPLETED: "ok", REJECTED: "crit", CANCELLED: "muted",
+};
+const pretty = (s: string) => s.replaceAll("_", " ").toLowerCase();
+
+function DeliveryRow({ plan, line, canConfirm }: { plan: Plan; line: DispatchLine; canConfirm: boolean }) {
+  const [qty, setQty] = useState(String(line.quantity));
+  const key = useRef(newKey());
+  const m = useMutation(() => api<Plan>(`/v1/dispatches/${plan.id}/lines/${line.id}/deliveries`, {
+    method: "POST", body: { delivered_quantity: Number(qty) }, idempotencyKey: key.current,
+  }));
+  return (
+    <li className="grid gap-2 border-b border-line px-4 py-3 last:border-0 sm:grid-cols-[1fr_auto] sm:items-center">
+      <div className="min-w-0">
+        <p className="text-sm"><span className="text-fg-muted">{line.id}</span> {line.source_name} <span className="text-fg-faint">to</span> {line.destination_name}</p>
+        <p className="text-xs text-fg-muted"><span className="num">{line.quantity}</span> blankets, about {line.distance_km.toFixed(1)} km by road{line.status === "IN_TRANSIT" ? ". Count on arrival and confirm." : ""}</p>
+        {line.status === "DELIVERED" && <p className="mt-0.5 text-xs text-emerald-strong">Delivered <span className="num">{line.delivered_quantity}</span> at {clock(line.delivered_at!)} IST, confirmed by {line.confirmed_by}</p>}
+        <InlineError error={m.error} />
+      </div>
+      <div className="flex items-center gap-2">
+        {line.status === "IN_TRANSIT" ? (
+          <>
+            <label className="sr-only" htmlFor={`q-${line.id}`}>Blankets delivered on {line.id}</label>
+            <input id={`q-${line.id}`} type="number" min={0} max={line.quantity} value={qty} onChange={(e) => setQty(e.target.value)} disabled={!canConfirm}
+              className="num h-8 w-20 rounded-md border border-line-strong bg-ink px-2 text-right text-sm" />
+            <Button size="sm" variant="primary" onClick={() => m.run()} pending={m.pending} disabled={!canConfirm || qty === ""}><PackageCheck aria-hidden className="size-3.5" />Confirm delivery</Button>
+          </>
+        ) : <Badge tone={line.status === "DELIVERED" ? "ok" : line.status === "CANCELLED" ? "muted" : "info"}>{pretty(line.status)}</Badge>}
+      </div>
+    </li>
+  );
+}
+
+function PlanDetail({ plan }: { plan: Plan }) {
+  const role = useRole();
+  const isCoord = role === "coordinator" || role === "admin";
+  const canConfirm = isCoord || role === "field_volunteer";
+  const [note, setNote] = useState("");
+  const keys = useRef<Record<string, string>>({});
+  const act = useMutation((action: string) => {
+    keys.current[action + plan.version] ??= newKey();
+    return api<Plan>(`/v1/dispatches/${plan.id}/${action}`, { method: "POST", body: { note: note || null }, ifMatch: plan.version, idempotencyKey: keys.current[action + plan.version] });
+  });
+  const delivered = plan.lines.filter((l) => l.status === "DELIVERED");
+  const total = plan.lines.reduce((s, l) => s + l.quantity, 0);
+  const closed = plan.status === "REJECTED" || plan.status === "CANCELLED";
+
+  return (
+    <div className="space-y-4">
+      <Panel title={`Plan ${plan.id}`} description={`Proposed by ${plan.created_by} ${ago(plan.created_at)} from run ${plan.run_id}, scenario ${plan.scenario_id}`}
+        action={<Badge tone={statusTone[plan.status]}>{pretty(plan.status)}</Badge>}>
+        <p className="text-sm text-fg">{plan.summary}</p>
+        {!closed && (
+          <ol className="mt-4 grid gap-2 sm:grid-cols-4" aria-label="Dispatch progress">
+            {STEPS.map((s, i) => {
+              const done = s.done.includes(plan.status);
+              return (
+                <li key={s.label} className={cx("flex items-center gap-2 rounded-md border px-2.5 py-2 text-xs", done ? "border-emerald/30 bg-emerald-wash text-emerald-strong" : "border-line text-fg-muted")}>
+                  <span className={cx("grid size-5 shrink-0 place-items-center rounded-full text-2xs", done ? "bg-emerald text-ink" : "bg-graphite-2")}>{done ? <Check aria-hidden className="size-3" /> : i + 1}</span>
+                  {s.label}<span className="sr-only">{done ? " (done)" : " (pending)"}</span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {plan.reviewed_by && <p className="mt-3 text-xs text-fg-muted">Reviewed by {plan.reviewed_by} at {clock(plan.reviewed_at!)} IST{plan.review_note ? `: “${plan.review_note}”` : ""}</p>}
+
+        {plan.status === "PROPOSED" && (
+          <div className="mt-4 space-y-2 border-t border-line pt-4">
+            <label htmlFor="review-note" className="block text-xs text-fg-muted">Review note (optional, kept in the audit log)</label>
+            <input id="review-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} disabled={!isCoord}
+              className="h-9 w-full rounded-md border border-line-strong bg-ink px-2.5 text-sm" placeholder="e.g. Checked stock with Karol Bagh by phone" />
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" onClick={() => act.run("approve")} pending={act.pending} disabled={!isCoord}><Check aria-hidden className="size-4" />Approve plan</Button>
+              <Button variant="danger" onClick={() => act.run("reject")} disabled={!isCoord || act.pending}><X aria-hidden className="size-4" />Reject plan</Button>
+            </div>
+            {!isCoord && <p className="text-xs text-fg-muted">Only a coordinator can approve. The AI agent never approves dispatches.</p>}
+          </div>
+        )}
+        {plan.status === "APPROVED" && (
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
+            <Button variant="primary" onClick={() => act.run("issue")} pending={act.pending} disabled={!isCoord}><Truck aria-hidden className="size-4" />Issue dispatch instructions</Button>
+            <Button variant="ghost" onClick={() => act.run("cancel")} disabled={!isCoord || act.pending}>Cancel plan</Button>
+          </div>
+        )}
+        <div className="mt-2"><InlineError error={act.error} /></div>
+      </Panel>
+
+      <Panel title="Movements" description={`${delivered.length} of ${plan.lines.length} delivered. Inventory changes only when a delivery is confirmed.`} bodyClassName="p-0"
+        action={<span className="num text-xs text-fg-muted">{total} blankets</span>}>
+        <ul>{plan.lines.map((l) => <DeliveryRow key={l.id + l.status} plan={plan} line={l} canConfirm={canConfirm} />)}</ul>
+      </Panel>
+    </div>
+  );
+}
+
+function AuditLog({ entityId }: { entityId?: string }) {
+  const { data, error } = useResource<AuditEvent[]>(`/v1/audit-events?limit=60${entityId ? `&entity_id=${entityId}` : ""}`);
+  if (error) return <ErrorState error={error} />;
+  if (!data) return <Loading />;
+  if (!data.length) return <p className="text-sm text-fg-muted">No events recorded yet.</p>;
+  return (
+    <ol className="space-y-3">
+      {data.map((e) => (
+        <li key={e.id} className="grid grid-cols-[64px_1fr] gap-2 text-xs">
+          <time dateTime={e.at} className="num whitespace-nowrap text-fg-faint">{clock(e.at)}</time>
+          <div><p className="text-fg">{pretty(e.action.replace(".", " "))} <span className="text-fg-muted">{e.entity_id}</span></p><p className="text-fg-muted">{e.actor} ({pretty(e.role)})</p></div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export default function DispatchPage() {
+  const { data, error, reload } = useResource<Plan[]>("/v1/dispatches?limit=50");
+  const [sel, setSel] = useState<string | null>(null);
+  const active = useMemo(() => data?.find((p) => p.id === sel) ?? data?.[0], [data, sel]);
+  useEffect(() => { if (!sel && data?.[0]) setSel(data[0].id); }, [data, sel]);
+
+  if (error) return <ErrorState error={error} retry={reload} />;
+  return (
+    <>
+      <PageHeader title="Dispatch" lede="Every plan needs a coordinator's approval before instructions go out. Stock moves only when the receiving team confirms delivery." />
+      {!data ? <Loading rows={6} /> : !data.length ? (
+        <EmptyState title="No dispatch plans yet" action={<Link href="/optimiser" className="text-sm text-emerald-strong underline underline-offset-2">Open the optimiser</Link>}>
+          Run the optimiser and propose a plan to start tonight&rsquo;s dispatch.
+        </EmptyState>
+      ) : (
+        <div className="grid gap-4 xl:grid-cols-[280px_1fr_300px]">
+          <Panel title="Plans" bodyClassName="p-1.5">
+            <ul>
+              {data.map((p) => (
+                <li key={p.id}>
+                  <button onClick={() => setSel(p.id)} aria-current={active?.id === p.id || undefined}
+                    className={cx("w-full rounded-md px-2.5 py-2 text-left", active?.id === p.id ? "bg-graphite-2" : "hover:bg-graphite-2/60")}>
+                    <span className="flex items-center justify-between gap-2 text-sm"><span className="num truncate">{p.id}</span><Badge tone={statusTone[p.status]}>{pretty(p.status)}</Badge></span>
+                    <span className="block text-xs text-fg-muted">{p.lines.length} movements, {ago(p.created_at)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+          {active && <PlanDetail plan={active} />}
+          <Panel title="Audit history" description={active ? `Events for ${active.id}` : undefined}>
+            <AuditLog entityId={active?.id} />
+          </Panel>
+        </div>
+      )}
+    </>
+  );
+}

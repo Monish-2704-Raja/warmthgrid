@@ -1,0 +1,17 @@
+# Python
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/.data/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# AWS SAM
+infra/.aws-sam/
+
+# OS
+.DS_Store

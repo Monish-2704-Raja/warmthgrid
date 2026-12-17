@@ -1,0 +1,7 @@
+# AWS Lambda container image (SciPy + NumPy exceed the 250 MB zip limit).
+FROM public.ecr.aws/lambda/python:3.12
+COPY requirements.txt ${LAMBDA_TASK_ROOT}/
+RUN pip install --no-cache-dir -r ${LAMBDA_TASK_ROOT}/requirements.txt
+COPY app ${LAMBDA_TASK_ROOT}/app
+# Overridden per function in template.yaml (ImageConfig.Command)
+CMD ["app.lambda_handler.api"]

@@ -1,0 +1,19 @@
+# Full local stack without AWS credentials: docker compose up --build
+services:
+  api:
+    build: ./backend
+    ports: ["8787:8787"]
+    environment:
+      WG_CORS_ORIGINS: http://localhost:3000
+      WG_AGENT_MODE: deterministic
+    volumes: [api-data:/srv/.data]
+    restart: unless-stopped
+  web:
+    build:
+      context: ./web
+      args: { NEXT_PUBLIC_API_URL: "http://localhost:8787" }
+    ports: ["3000:3000"]
+    depends_on: [api]
+    restart: unless-stopped
+volumes:
+  api-data:
