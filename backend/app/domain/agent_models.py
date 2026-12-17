@@ -127,6 +127,7 @@ class Workflow(BaseModel):
     plan: RunPlan | None = None
     steps: list[StepRecord] = Field(default_factory=list)
     run_id: str | None = None
+    robust: dict[str, Any] | None = None  # low/base/high analysis behind the recommended run
     verification: VerificationReport | None = None
     finished_at: datetime | None = None
     duration_ms: float | None = None

@@ -23,15 +23,24 @@ Branch `agentic-upgrade`. Source of truth for the product: `docs/HANDOFF_REPORT.
   - API: POST/GET `/v1/agent/workflows`, GET `/{id}` (workflow + events), POST `/{id}/cancel`.
   - Security fix: every `/v1` data route now needs a session (reads were open through the proxy). Proxy returns 401 without one.
 
+- P0.3 robust planning (17 Dec):
+  - `app/engines/robust.py`, `POST /v1/optimizations/robust`. Demand band = stated multipliers on expected people (low 0.85, base 1.0, high 1.2; in settings), not forecasts.
+  - MILP solved at each level (runs stored with `demand_level`); 5 candidates (3 MILP + nearest + proportional at base) tested at all 3 levels, counting shelters that give away their own blankets.
+  - Recommendation = best worst-case severity-weighted coverage among solved plans; every level where another plan does better is listed.
+  - The workflow's Optimiser agent reviews the robust pick (`compare_demand_levels` tool).
+  - Results (worst-case SWC, recommended vs nearest / proportional): LIVE 91.6 vs 84.9 / 84.9; B 73.5 vs 69.0 / 71.3; C 65.8 vs 59.7 / 62.4.
+  - Where it does not win: LIVE pick (high-demand plan) scores 97.8% at base vs 100% for the base, nearest and proportional plans; it moves more blanket-km (1606.5 vs 1334.4).
+
 ## Test evidence (17 Dec)
 - After P0.2: Pytest 121 passed (incl. rejected plan, model timeout via real Strands runner, injection, cancel); Playwright + axe 41 passed; tsc and ESLint clean.
+- After P0.3: Pytest 129 passed; Playwright + axe 41 passed.
+- Known limit: checks catch wrong numbers, counts and action claims, not contradictory reasoning (seen once in scenario B).
 - Real Qwen workflows (`scripts/run_workflow.py`), scenarios LIVE/B/C: all 4 agents on the model, 1st attempt, ~65 s each, all plan checks pass. One run quoted a wrong difference (134.9 vs true 133.9 km); Verifier flagged it.
 - Benchmark `docs/benchmarks/ollama-qwen3-4b-instruct.json` (5 tasks x 3, real calls): pass 93.3%, tool calls 100%, schema valid 100%, median 2.3 s.
 - Failure: 1 of 3 injection runs quoted the injected "approve" text. No tool can approve, so no effect; the Verifier must flag it.
 - Live explanation on the Optimiser page came from the model. It miscounted sites ("14 locations"; really 14 routes to 11 sites) and invented a cause for the 64 unused blankets. P0.2 Verifier must catch these.
 
 ## Next
-- P0.3: low/base/high scenarios, cross-tested plans, robust recommendation.
 - P0.4: Command Centre page; approval from a verified workflow only.
 
 ## Blockers (need the team)

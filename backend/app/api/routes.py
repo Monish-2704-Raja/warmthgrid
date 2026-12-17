@@ -169,6 +169,13 @@ def optimise(request: Request, body: OptimisationRequest = Body(default_factory=
     return envelope(request, pf.optimise(p, body.approved_unverified_sources))
 
 
+@router.post("/optimizations/robust", status_code=201)
+def robust(request: Request, body: OptimisationRequest = Body(default_factory=OptimisationRequest),
+           p: Principal = Depends(get_principal), pf: Platform = Depends(platform)):
+    """Low/base/high demand: solve each, test every plan at every level, recommend the best worst case."""
+    return envelope(request, pf.robust_plan(p, body.approved_unverified_sources))
+
+
 @router.get("/optimizations")
 def runs(request: Request, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
          pf: Platform = Depends(platform)):

@@ -54,8 +54,9 @@ FIELD = _RULES + (" You are Field Intelligence. Call get_weather, get_data_quali
                   "FieldBrief: a weather summary, the severity class, data warnings, ids of locations with STALE values, "
                   "ids with UNKNOWN stock, any conflicts between field reports and records, and whether it is safe to "
                   "optimise.")
-OPTIMISER = _RULES + (" You are the Optimiser agent. Call run_optimiser (it takes no arguments), then get_allocation and "
-                      "compare_strategies. Return an OptimiserSummary that restates the run id, blankets moved, people "
+OPTIMISER = _RULES + (" You are the Optimiser agent. Call run_optimiser (it takes no arguments; it solves at low, base "
+                      "and high demand and returns the plan with the best worst case), then get_allocation, "
+                      "compare_strategies and compare_demand_levels. Return an OptimiserSummary that restates the run id, blankets moved, people "
                       "covered and number of distinct sites served exactly as the tools report them, a short summary and "
                       "up to 5 key points. Mention honestly where a baseline does as well or better.")
 VERIFIER = _RULES + (" You are the Verifier. Call get_check_results and get_agent_claims. The code checks are "
@@ -148,7 +149,8 @@ class WorkflowEngine:
                                      optimiser_tools(ctx), OptimiserSummary,
                                      fallback=lambda: self._fallback_summary(ctx), validate=lambda s: self._enforce_run(s, ctx, rec))
             run = ctx.ensure_run()
-            wf = rec.save(wf, steps=wf.steps + [orec], run_id=run.id)
+            wf = rec.save(wf, steps=wf.steps + [orec], run_id=run.id,
+                          robust=ctx.robust.model_dump(mode="json") if ctx.robust is not None else None)
 
             # 4. Verifier: code checks are authoritative
             texts = {"supervisor": plan.rationale + " " + " ".join(plan.focus),
@@ -156,7 +158,8 @@ class WorkflowEngine:
                      "optimiser": " ".join([summary.summary, *summary.key_points])}
             checks = (V.plan_checks(run, ctx.assessments, wf.request.approved_unverified_sources, self.pf.scenario().id)
                       + V.data_checks(ctx.weather, ctx.assessments)
-                      + V.explanation_checks(texts, summary, run, ctx.weather, ctx.assessments, brief))
+                      + V.explanation_checks(texts, summary, run, ctx.weather, ctx.assessments, brief,
+                                             extra_numbers=V.numbers_in_obj(wf.robust)))
             report = V.build_report(checks)
             rec.emit("verifier", "validation", output={"verdict": report.verdict,
                                                        "failed": [c.id for c in checks if not c.passed]},
@@ -268,7 +271,8 @@ class WorkflowEngine:
         sites = len({ln.destination_id for ln in r.optimised.lines})
         return OptimiserSummary(run_id=r.id, blankets_moved=m.blankets_moved, people_covered=m.people_covered,
                                 sites_served=sites,
-                                summary=f"The solver ({r.solver}, {r.solver_status}) moves {m.blankets_moved} blankets "
+                                summary=f"The solver ({r.solver}, {r.solver_status}), solved for {r.demand_level} demand "
+                                        f"as the best worst case across low, base and high, moves {m.blankets_moved} blankets "
                                         f"on {m.routes} routes to {sites} sites, covering {m.people_covered} of "
                                         f"{m.people_expected} people.",
                                 key_points=[f"Severity-weighted coverage {m.severity_weighted_coverage_pct}%",

@@ -92,20 +92,23 @@ def test_one_request_yields_a_checked_plan(pf):
     assert [e.seq for e in evs] == list(range(1, len(evs) + 1))
     assert any(e.tool == "run_optimiser" for e in evs)
     assert wf.run_id and pf.repo.get_run(wf.run_id)
+    assert wf.robust and wf.robust["recommended_run_id"] == wf.run_id  # the plan under review is the robust pick
     actions = [a.action for a in pf.repo.list_audit(50, 0)[0]]
     assert "agent.workflow.start" in actions and "agent.workflow.finish" in actions
 
 
 def test_tampered_plan_is_rejected(pf, monkeypatch):
-    real = Platform.optimise
+    real = Platform.robust_plan
 
-    def tampered(self, p, approved):
-        run = real(self, p, approved)
+    def tampered(self, p, approved):  # the stored recommended run is corrupted after solving
+        res = real(self, p, approved)
+        run = self.repo.get_run(res.recommended_run_id)
         ln = run.optimised.lines[0]
         bad = ln.model_copy(update={"quantity": ln.quantity + 5000})
-        return run.model_copy(update={"optimised": run.optimised.model_copy(
-            update={"lines": [bad, *run.optimised.lines[1:]]})})
-    monkeypatch.setattr(Platform, "optimise", tampered)
+        self.repo.put_run(run.model_copy(update={"optimised": run.optimised.model_copy(
+            update={"lines": [bad, *run.optimised.lines[1:]]})}))
+        return res
+    monkeypatch.setattr(Platform, "robust_plan", tampered)
     wf = engine(pf, FakeRunner(honest_script())).start(COORD, WorkflowRequest())
     assert wf.status == "rejected" and wf.verification.verdict == "reject"
     failed = {c.id for c in wf.verification.checks if not c.passed}

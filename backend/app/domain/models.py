@@ -102,6 +102,10 @@ class OperationalSettings(BaseModel):
     fresh_hours: float = Field(default=8.0, gt=0, le=72)
     stale_hours: float = Field(default=12.0, gt=0, le=168)
     approved_unverified_sources: list[str] = Field(default_factory=list)
+    # Demand band for robust planning. Multipliers on expected people. These are stated
+    # planning assumptions, not forecasts: low = fewer arrivals than estimated, high = more.
+    demand_low: float = Field(default=0.85, ge=0.5, le=1.0)
+    demand_high: float = Field(default=1.20, ge=1.0, le=2.0)
 
 
 # ---------------------------------------------------------------- weather
@@ -222,6 +226,8 @@ class OptimisationRun(BaseModel):
     excluded_destinations: list[dict]
     total_supply: int
     total_demand: int
+    demand_level: Literal["low", "base", "high"] = "base"
+    demand_multiplier: float = 1.0
     simulated: bool = True
 
 

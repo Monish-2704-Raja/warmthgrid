@@ -241,6 +241,34 @@ class Platform:
                    fallback=run.fallback_used, approved_unverified=approved_unverified, digest=run.inputs_digest)
         return run
 
+    def robust_plan(self, p: Principal, approved_unverified: list[str]):
+        """Solve the MILP at low, base and high demand and test every plan at all three levels."""
+        from app.engines import robust
+
+        p.require(Role.COORDINATOR)
+        s = self.repo.get_settings()
+        if approved_unverified:
+            s = s.model_copy(update={"approved_unverified_sources":
+                                     sorted(set(s.approved_unverified_sources) | set(approved_unverified))})
+        w, sc, locs, obs, now = self.weather_now(), self.scenario(), self.repo.list_locations(), \
+            self.latest_observations(), _now()
+
+        def assess_at(m: float):
+            return assess(locs, obs, w, sc.model_copy(update={"headcount_multiplier": sc.headcount_multiplier * m}),
+                          s, now)
+
+        def persist(level, mult, r):
+            run = OptimisationRun(id=_id("RUN"), created_at=_now(), created_by=p.user_id, scenario_id=sc.id,
+                                  demand_level=level, demand_multiplier=mult, **r)
+            self.repo.put_run(run)
+            return run.id
+
+        res = robust.analyse(assess_at, s, sc.id, persist)
+        self.audit(p, "optimisation.robust", "run", res.recommended_run_id or "-", recommended=res.recommended,
+                   best_overall=res.best_overall, approved_unverified=approved_unverified,
+                   levels={a.level: a.multiplier for a in res.assumptions})
+        return res
+
     # ------------------------------------------------------------------ dispatch workflow
     def _reserved(self, exclude_plan: str | None = None) -> dict[str, int]:
         """Blankets committed to approved-but-undelivered lines, per source."""

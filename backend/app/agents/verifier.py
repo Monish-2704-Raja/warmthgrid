@@ -145,8 +145,25 @@ def allowed_numbers(run: OptimisationRun | None, weather: WeatherSnapshot, asses
     return vals
 
 
+def numbers_in_obj(obj) -> list[float]:
+    """Every number inside a nested structure (e.g. the low/base/high analysis)."""
+    out: list[float] = []
+    if isinstance(obj, bool) or obj is None:
+        return out
+    if isinstance(obj, (int, float)):
+        return [float(obj)]
+    if isinstance(obj, dict):
+        for v in obj.values():
+            out += numbers_in_obj(v)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            out += numbers_in_obj(v)
+    return out
+
+
 def explanation_checks(texts: dict[str, str], summary: OptimiserSummary | None, run: OptimisationRun | None,
-                       weather: WeatherSnapshot, assessments: list[Assessment], brief: FieldBrief | None) -> list[Check]:
+                       weather: WeatherSnapshot, assessments: list[Assessment], brief: FieldBrief | None,
+                       extra_numbers: list[float] | None = None) -> list[Check]:
     checks: list[Check] = []
     if summary is not None and run is not None:
         m = run.optimised.metrics
@@ -169,6 +186,11 @@ def explanation_checks(texts: dict[str, str], summary: OptimiserSummary | None, 
                          "; ".join(bad_counts) or "no mismatched site counts", severity="warning"))
 
     allowed = allowed_numbers(run, weather, assessments)
+    for x in extra_numbers or []:
+        allowed.update({round(x, 1), float(round(x))})
+    if extra_numbers:  # percentages are often quoted as differences between levels or plans
+        pcts = sorted({round(x, 2) for x in extra_numbers if 0 <= x <= 100})
+        allowed.update(round(abs(a - b), 1) for a in pcts for b in pcts)
     unsupported = []
     for agent, text in texts.items():
         for tok in _NUM.findall(text or ""):

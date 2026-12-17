@@ -25,6 +25,7 @@ class ToolContext:
     weather: WeatherSnapshot
     assessments: list[Assessment]
     run: OptimisationRun | None = None
+    robust: object | None = None  # engines.robust.RobustAnalysis
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     @classmethod
@@ -33,9 +34,12 @@ class ToolContext:
         return cls(pf, principal, approved, w, a)
 
     def ensure_run(self) -> OptimisationRun:
+        """Solve at low, base and high demand once; the plan under review is the robust recommendation."""
         with self.lock:
             if self.run is None:
-                self.run = self.pf.optimise(self.principal, self.approved_unverified)
+                self.robust = self.pf.robust_plan(self.principal, self.approved_unverified)
+                rid = self.robust.recommended_run_id
+                self.run = self.pf.repo.get_run(rid) if rid else self.pf.optimise(self.principal, self.approved_unverified)
             return self.run
 
 
@@ -94,7 +98,8 @@ def optimiser_tools(ctx: ToolContext):
         """Run the mixed-integer optimiser on current data. Takes no arguments: quantities are decided by the solver."""
         r = ctx.ensure_run()
         m = r.optimised.metrics
-        return _j({"run_id": r.id, "solver": r.solver, "status": r.solver_status, "fallback_used": r.fallback_used,
+        return _j({"run_id": r.id, "demand_level_solved_for": r.demand_level,
+                   "solver": r.solver, "status": r.solver_status, "fallback_used": r.fallback_used,
                    "blankets_moved": m.blankets_moved, "people_covered": m.people_covered,
                    "people_uncovered": m.people_uncovered,
                    "sites_served": len({ln.destination_id for ln in r.optimised.lines}),
@@ -117,7 +122,21 @@ def optimiser_tools(ctx: ToolContext):
                        m.severity_weighted_coverage_pct, "min_coverage_pct": m.min_coverage_pct,
                        "blanket_km": m.blanket_km, "shortage_locations": m.shortage_locations}
                    for k, m in res.items()})
-    return [run_optimiser, get_allocation, compare_strategies]
+    def compare_demand_levels() -> str:
+        """How each candidate plan performs if demand turns out low, base or high (stated assumptions, not
+        forecasts), and why the recommended plan was chosen. Call run_optimiser first."""
+        if ctx.robust is None:
+            return _j({"error": "no optimisation run yet: call run_optimiser"})
+        r = ctx.robust
+        return _j({"assumptions": [{"level": a.level, "multiplier": a.multiplier, "people_expected": a.people_expected}
+                                   for a in r.assumptions],
+                   "candidates": [{"id": c.id, "label": c.label, "worst_case_swc_pct": c.worst_swc_pct,
+                                   "worst_level": c.worst_level,
+                                   "swc_pct_by_level": {lv: o.severity_weighted_coverage_pct for lv, o in c.outcomes.items()},
+                                   "people_uncovered_at_high": c.outcomes["high"].people_uncovered}
+                                  for c in r.candidates],
+                   "recommended": r.recommended, "rationale": r.rationale, "caveats": r.caveats})
+    return [run_optimiser, get_allocation, compare_strategies, compare_demand_levels]
 
 
 def verifier_tools(checks_json: str, claims_json: str):
