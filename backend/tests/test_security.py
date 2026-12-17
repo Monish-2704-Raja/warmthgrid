@@ -47,7 +47,7 @@ def test_internal_key_gate_hides_api(repo):
     c = TestClient(create_app(s, repo, WeatherService(s), MemoryAuthStore()))
     assert c.get("/v1/overview").status_code == 404                       # looks like nothing is there
     assert c.get("/v1/overview", headers={"X-Internal-Key": "wrong"}).status_code == 404
-    assert c.get("/v1/overview", headers={"X-Internal-Key": KEY}).status_code == 200
+    assert c.get("/v1/overview", headers={"X-Internal-Key": KEY}).status_code == 401  # past the gate, needs a session
     assert c.get("/health").status_code == 200                            # load-balancer probe stays open
     assert "env" not in c.get("/health").json()["data"]                   # no config disclosure
 
@@ -92,3 +92,17 @@ def test_dataset_reset_can_be_disabled(repo):
     c = TestClient(create_app(s, repo=repo, weather=WeatherService(s), auth_store=MemoryAuthStore()))
     r = c.post("/v1/admin/reset", headers={"X-Demo-Role": "admin"})
     assert r.status_code == 422 and "disabled" in r.json()["error"]["message"]
+
+
+def test_every_data_route_requires_a_session():
+    """Reads are protected too: with the internal key but no session, data routes answer 401."""
+    from app.main import create_app
+
+    s = Settings(env="test", weather_offline=True, agent_mode="deterministic", auth_mode="session", internal_api_key=KEY)
+    c = TestClient(create_app(s))
+    h = {"X-Internal-Key": KEY}
+    for path in ["/v1/overview", "/v1/weather", "/v1/locations", "/v1/assessments", "/v1/optimizations",
+                 "/v1/dispatches", "/v1/audit-events", "/v1/observations", "/v1/agent/status", "/v1/agent/workflows", "/v1/settings",
+                 "/v1/data-quality", "/v1/scenarios"]:
+        assert c.get(path, headers=h).status_code == 401, path
+    assert c.get("/health").status_code == 200

@@ -15,14 +15,24 @@ Branch `agentic-upgrade`. Source of truth for the product: `docs/HANDOFF_REPORT.
   - Thinking variant `qwen3:4b` rejected: 3 of 5 tasks hit the token limit, median 13.5 s.
   - Untrusted field text is fenced (`app/agents/safety.py`) before a model sees it.
 
+- P0.2 four agents (17 Dec):
+  - `backend/app/agents/workflow.py`: Supervisor -> Field Intelligence -> Optimiser -> Verifier on Strands; typed outputs; turn, tool-call and time limits; 1 retry; cancel; labelled deterministic fallback per step.
+  - Code guarantees the three specialist steps run in order and the solver runs even if a model skips it.
+  - `app/agents/verifier.py`: 15 code checks (plan, data, explanation); verdict from code only.
+  - Every step, model call, tool call, validation, retry, fallback and error persisted as AgentEvent (memory + DynamoDB `WF`/`WFEV#`).
+  - API: POST/GET `/v1/agent/workflows`, GET `/{id}` (workflow + events), POST `/{id}/cancel`.
+  - Security fix: every `/v1` data route now needs a session (reads were open through the proxy). Proxy returns 401 without one.
+
 ## Test evidence (17 Dec)
-- Pytest 106 passed; Playwright + axe 41 passed; tsc and ESLint clean.
+- After P0.2: Pytest 121 passed (incl. rejected plan, model timeout via real Strands runner, injection, cancel); Playwright + axe 41 passed; tsc and ESLint clean.
+- Real Qwen workflows (`scripts/run_workflow.py`), scenarios LIVE/B/C: all 4 agents on the model, 1st attempt, ~65 s each, all plan checks pass. One run quoted a wrong difference (134.9 vs true 133.9 km); Verifier flagged it.
 - Benchmark `docs/benchmarks/ollama-qwen3-4b-instruct.json` (5 tasks x 3, real calls): pass 93.3%, tool calls 100%, schema valid 100%, median 2.3 s.
 - Failure: 1 of 3 injection runs quoted the injected "approve" text. No tool can approve, so no effect; the Verifier must flag it.
 - Live explanation on the Optimiser page came from the model. It miscounted sites ("14 locations"; really 14 routes to 11 sites) and invented a cause for the 64 unused blankets. P0.2 Verifier must catch these.
 
 ## Next
-- P0.2: Supervisor, Field Intelligence, Optimiser, Verifier; persisted events; code checks authoritative; tests for rejected plan and model timeout.
+- P0.3: low/base/high scenarios, cross-tested plans, robust recommendation.
+- P0.4: Command Centre page; approval from a verified workflow only.
 
 ## Blockers (need the team)
 - Docker Desktop install (likely needs Mac password) for `sam build`.

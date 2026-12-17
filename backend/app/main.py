@@ -89,6 +89,9 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
                               "Operational data is SIMULATED pilot data.")
     app.state.settings = s
     app.state.platform = Platform(repo or build_repo(s), weather or WeatherService(s))
+    from app.agents.workflow import WorkflowEngine
+
+    app.state.workflows = WorkflowEngine(app.state.platform, s)
     app.state.auth = AuthService(s, auth_store or build_auth_store(s), app.state.platform.repo)
     app.state.messaging = MessagingService(message_store or build_message_store(s), app.state.platform.audit)
     app.state.messaging.ensure_defaults()

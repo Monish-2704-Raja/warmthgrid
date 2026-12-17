@@ -74,10 +74,17 @@ class Settings(BaseSettings):
     ollama_host: str = Field(default="http://127.0.0.1:11434", pattern=r"^https?://[^\s/]+(:\d+)?/?$")
     # Qwen3 4B Instruct (2507, Apache-2.0): non-thinking variant; fast, clean tool calls (see docs/benchmarks).
     ollama_model: str = "qwen3:4b-instruct"
+    ollama_num_ctx: int = Field(default=16384, ge=2048, le=131072)  # Ollama defaults to 4096, too small for tool output
     bedrock_model_id: str = "us.anthropic.claude-sonnet-4-20250514-v1:0"
     bedrock_region: str = "us-east-1"
     model_timeout_s: float = Field(default=60.0, ge=5, le=600)
     model_max_tokens: int = Field(default=700, ge=64, le=4096)
+    # multi-agent workflow limits (per agent step)
+    agent_step_timeout_s: float = Field(default=90.0, ge=1, le=600)
+    agent_max_turns: int = Field(default=6, ge=1, le=20)
+    agent_max_tool_calls: int = Field(default=8, ge=1, le=30)
+    agent_retries: int = Field(default=1, ge=0, le=3)
+    agent_inline: bool = False  # run workflows inside the request (always true in AWS Lambda)
 
     allow_reset: bool = True  # demo reset endpoint; disable for real operations
     log_level: str = "INFO"

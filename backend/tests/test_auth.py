@@ -78,7 +78,7 @@ def test_forged_role_header_is_ignored(c):
 def test_mfa_required_role_is_restricted_until_enrolled(c, app):
     h = session(c, "admin@example.org")
     r = c.get("/v1/overview", headers=h)
-    assert r.status_code == 200  # read-only overview has no principal
+    assert r.status_code == 403 and r.json()["error"]["code"] == "ACTION_REQUIRED"  # reads are gated too
     r = c.get("/v1/users", headers=h)
     assert r.status_code == 403 and r.json()["error"]["code"] == "ACTION_REQUIRED"
     setup = c.post("/v1/auth/mfa/setup", headers=h).json()["data"]

@@ -18,6 +18,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import Any
 
+from app.domain.agent_models import AgentEvent, Workflow
 from app.domain.models import (
     AuditEvent, DispatchPlan, Location, Observation, OperationalSettings, OptimisationRun,
 )
@@ -82,6 +83,18 @@ class Repository(ABC):
     @abstractmethod
     def put_idempotent(self, key: str, record: dict) -> bool:
         """Store only if absent. Returns False if the key already exists."""
+    # agent workflows: execution history, kept across data resets like the audit log
+    @abstractmethod
+    def put_workflow(self, wf: Workflow) -> None: ...
+    @abstractmethod
+    def get_workflow(self, wf_id: str) -> Workflow: ...
+    @abstractmethod
+    def list_workflows(self, limit: int = 50) -> list[Workflow]: ...
+    @abstractmethod
+    def add_agent_event(self, ev: AgentEvent) -> None: ...
+    @abstractmethod
+    def list_agent_events(self, wf_id: str) -> list[AgentEvent]: ...
+
     @abstractmethod
     def reset(self, locations: list[Location], observations: list[Observation]) -> None: ...
 
@@ -99,6 +112,8 @@ class MemoryRepository(Repository):
         self.plans: dict[str, DispatchPlan] = {}
         self.audit: list[AuditEvent] = []
         self.idem: dict[str, dict] = {}
+        self.workflows: dict[str, Workflow] = {}
+        self.agent_events: dict[str, list[AgentEvent]] = {}
         if state_file and os.path.exists(state_file):
             self._load()
 
@@ -114,6 +129,8 @@ class MemoryRepository(Repository):
             "runs": [x.model_dump(mode="json") for x in self.runs.values()],
             "plans": [x.model_dump(mode="json") for x in self.plans.values()],
             "audit": [x.model_dump(mode="json") for x in self.audit[-2000:]],
+            "workflows": [x.model_dump(mode="json") for x in self.workflows.values()],
+            "agent_events": {k: [e.model_dump(mode="json") for e in v] for k, v in self.agent_events.items()},
         }
         tmp = self._file + ".tmp"
         with open(tmp, "w") as f:
@@ -130,6 +147,8 @@ class MemoryRepository(Repository):
         self.runs = {x["id"]: OptimisationRun(**x) for x in doc["runs"]}
         self.plans = {x["id"]: DispatchPlan(**x) for x in doc["plans"]}
         self.audit = [AuditEvent(**x) for x in doc["audit"]]
+        self.workflows = {x["id"]: Workflow(**x) for x in doc.get("workflows", [])}
+        self.agent_events = {k: [AgentEvent(**e) for e in v] for k, v in doc.get("agent_events", {}).items()}
 
     def is_empty(self) -> bool:
         return not self.locations
@@ -272,6 +291,37 @@ class MemoryRepository(Repository):
             self.idem[key] = record
             return True
 
+    # -- agent workflows
+    _WF_KEEP = 50
+
+    def put_workflow(self, wf):
+        with self._lock:
+            self.workflows[wf.id] = wf
+            if len(self.workflows) > self._WF_KEEP:
+                for k in sorted(self.workflows, key=lambda k: self.workflows[k].created_at)[:-self._WF_KEEP]:
+                    del self.workflows[k]
+                    self.agent_events.pop(k, None)
+            self._save()
+
+    def get_workflow(self, wf_id):
+        with self._lock:
+            if wf_id not in self.workflows:
+                raise NotFoundError(f"workflow {wf_id} not found")
+            return self.workflows[wf_id]
+
+    def list_workflows(self, limit=50):
+        with self._lock:
+            return sorted(self.workflows.values(), key=lambda w: w.created_at, reverse=True)[:limit]
+
+    def add_agent_event(self, ev):
+        with self._lock:
+            self.agent_events.setdefault(ev.workflow_id, []).append(ev)
+            self._save()
+
+    def list_agent_events(self, wf_id):
+        with self._lock:
+            return sorted(self.agent_events.get(wf_id, []), key=lambda e: e.seq)
+
     def reset(self, locations, observations):
         with self._lock:
             self.locations = {x.id: x for x in locations}
@@ -293,6 +343,8 @@ class DynamoRepository(Repository):
     CFG           SETTINGS | SCENARIO  configuration
     RUN           <run_id>             OptimisationRun
     PLAN          <plan_id>            DispatchPlan        (version-conditional)
+    WF            <workflow_id>        agent Workflow
+    WFEV#<wf_id>  <seq>                AgentEvent          (append-only, write-once)
     AUDIT#<date>  <ts>#<event_id>      AuditEvent          (append-only)
     IDEM          <key>                idempotency record  (TTL attribute ``expires``)
     """
@@ -458,6 +510,25 @@ class DynamoRepository(Repository):
             return True
         except ConflictError:
             return False
+
+    # -- agent workflows (PK WF / WFEV#<id>)
+    def put_workflow(self, wf):
+        self._put("WF", wf.id, wf.model_dump(mode="json"))
+
+    def get_workflow(self, wf_id):
+        d = self._get("WF", wf_id)
+        if d is None:
+            raise NotFoundError(f"workflow {wf_id} not found")
+        return Workflow(**d)
+
+    def list_workflows(self, limit=50):
+        return sorted((Workflow(**d) for d in self._query("WF")), key=lambda w: w.created_at, reverse=True)[:limit]
+
+    def add_agent_event(self, ev):
+        self._put(f"WFEV#{ev.workflow_id}", f"{ev.seq:05d}", ev.model_dump(mode="json"), must_not_exist=True)
+
+    def list_agent_events(self, wf_id):
+        return [AgentEvent(**d) for d in self._query(f"WFEV#{wf_id}")]
 
     def reset(self, locations, observations):
         for pk in ("LOC", "OBS", "RUN", "PLAN", "IDEM", "CFG"):

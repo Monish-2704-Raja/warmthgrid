@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import envelope, get_principal
 from app.config import get_settings
+from app.domain.agent_models import WorkflowRequest
 from app.domain.models import (
     DeliveryConfirm, DispatchCreate, ExplanationRequest, ObservationCreate, OperationalSettings, OptimisationRequest,
     ReviewAction,
@@ -14,7 +15,9 @@ from app.engines.scenarios import SCENARIOS
 from app.services.platform import Platform, Principal, ValidationFailed
 from app.services.repository import NotFoundError
 
-router = APIRouter(prefix="/v1")
+# Every data route needs a signed-in principal, including reads. get_principal caches on
+# request.state, so routes that also take it as a parameter resolve it once.
+router = APIRouter(prefix="/v1", dependencies=[Depends(get_principal)])
 ID = r"^[A-Za-z0-9_-]{1,64}$"
 
 
@@ -123,6 +126,29 @@ def agent_status(request: Request, fresh: bool = Query(default=False)):
     from app.agents.providers import provider_status
 
     return envelope(request, provider_status(request.app.state.settings, fresh=fresh).as_dict())
+
+
+# ------------------------------------------------------------------ agent workflows
+@router.post("/agent/workflows", status_code=202)
+def start_workflow(request: Request, body: WorkflowRequest = Body(default_factory=WorkflowRequest),
+                   p: Principal = Depends(get_principal)):
+    """Start Supervisor -> Field Intelligence -> Optimiser -> Verifier. Coordinators only."""
+    return envelope(request, request.app.state.workflows.start(p, body))
+
+
+@router.get("/agent/workflows")
+def list_workflows(request: Request, limit: int = Query(default=20, ge=1, le=50), pf: Platform = Depends(platform)):
+    return envelope(request, pf.repo.list_workflows(limit))
+
+
+@router.get("/agent/workflows/{wf_id}")
+def get_workflow(request: Request, wf_id: str = Path(pattern=ID), pf: Platform = Depends(platform)):
+    return envelope(request, {"workflow": pf.repo.get_workflow(wf_id), "events": pf.repo.list_agent_events(wf_id)})
+
+
+@router.post("/agent/workflows/{wf_id}/cancel")
+def cancel_workflow(request: Request, wf_id: str = Path(pattern=ID), p: Principal = Depends(get_principal)):
+    return envelope(request, request.app.state.workflows.cancel(p, wf_id))
 
 
 @router.get("/settings")

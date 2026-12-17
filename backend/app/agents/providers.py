@@ -91,6 +91,7 @@ def build_model(s: Settings, *, max_tokens: int | None = None, temperature: floa
 
         return OllamaModel(s.ollama_host, model_id=s.ollama_model, temperature=temperature, max_tokens=tokens,
                            keep_alive="10m", additional_args={"think": False},
+                           options={"num_ctx": s.ollama_num_ctx},
                            ollama_client_args={"timeout": s.model_timeout_s})
     if s.active_provider == "bedrock":
         from botocore.config import Config
