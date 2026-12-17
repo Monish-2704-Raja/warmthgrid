@@ -194,9 +194,19 @@ export interface Plan {
 
 export interface AuditEvent { id: string; at: string; actor: string; role: string; action: string; entity: string; entity_id: string; detail: Record<string, unknown> }
 
+export type ModelProvider = "ollama" | "bedrock" | "sagemaker" | "deterministic";
+
+export interface ProviderStatus {
+  provider: ModelProvider;
+  model: string | null;
+  available: boolean;
+  reason: string | null;
+  checked_at: number;
+}
+
 export interface Explanation {
   topic: string;
-  mode: "bedrock" | "deterministic";
+  mode: ModelProvider;
   model: string | null;
   text: string;
   bullets: string[];

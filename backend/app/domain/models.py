@@ -304,7 +304,7 @@ class ExplanationRequest(BaseModel):
 
 class Explanation(BaseModel):
     topic: str
-    mode: Literal["bedrock", "deterministic"]
+    mode: Literal["ollama", "bedrock", "sagemaker", "deterministic"]
     model: str | None
     text: str
     bullets: list[str]

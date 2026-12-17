@@ -1,10 +1,10 @@
-"""Engine 6 — Agentic relief coordinator (Strands Agents + Amazon Bedrock).
+"""Engine 6 — Agentic relief coordinator (Strands Agents on Ollama, Bedrock or none).
 
 The agent is an *explainer*. Its tools are read-only views of data the
 deterministic engines already computed; it has no tool that can change
 inventory, headcounts, plans or approvals. Human approval stays mandatory.
 
-If Bedrock is not configured or fails, a deterministic, template-based
+If the configured model provider is unavailable or fails, a deterministic, template-based
 explanation built from the same facts is returned (mode="deterministic").
 """
 from __future__ import annotations
@@ -99,29 +99,21 @@ def deterministic(topic: str, w: WeatherSnapshot, assessments: list[Assessment],
     return text, bullets, grounded
 
 
-# ------------------------------------------------------------------ bedrock / strands
-def _bedrock_available(settings: Settings) -> tuple[bool, str | None]:
-    if settings.agent_mode == "deterministic":
-        return False, "Agent mode set to deterministic"
-    try:
-        import boto3
-        import strands  # noqa: F401
-    except ImportError as exc:
-        return False, f"Strands/boto3 not installed: {exc}"
-    if boto3.Session().get_credentials() is None:
-        return False, "No AWS credentials — Bedrock not configured"
-    return True, None
-
-
+# ------------------------------------------------------------------ strands (any provider)
 def explain(settings: Settings, topic: str, question: str | None, w: WeatherSnapshot, assessments: list[Assessment],
             run: OptimisationRun | None, location_id: str | None) -> Explanation:
     text, bullets, grounded = deterministic(topic, w, assessments, run, location_id)
     now = datetime.now(timezone.utc)
-    ok, reason = _bedrock_available(settings)
-    if ok:
+    from app.agents.providers import ProviderUnavailable, build_model, clean_output, system_prompt
+
+    reason: str | None = None
+    try:
+        model = build_model(settings)
+    except ProviderUnavailable as exc:
+        model, reason = None, str(exc)
+    if model is not None:
         try:
             from strands import Agent, tool
-            from strands.models import BedrockModel
 
             @tool
             def get_weather() -> str:
@@ -147,20 +139,18 @@ def explain(settings: Settings, topic: str, question: str | None, w: WeatherSnap
                 """A verified factual summary computed without the LLM (read-only)."""
                 return json.dumps({"text": text, "bullets": bullets})
 
-            agent = Agent(model=BedrockModel(model_id=settings.bedrock_model_id, region_name=settings.bedrock_region,
-                                             temperature=0.2, max_tokens=700),
-                          system_prompt=SYSTEM_PROMPT, callback_handler=None,
+            agent = Agent(model=model, system_prompt=system_prompt(settings, SYSTEM_PROMPT), callback_handler=None,
                           tools=[get_weather, get_priorities, get_allocation, get_deterministic_summary])
             prompt = f"Topic: {topic}." + (f" Location: {location_id}." if location_id else "") + \
                      (f" Coordinator question: {question}" if question else " Explain it for the night-shift coordinator.")
-            out = str(agent(prompt)).strip()
+            out = clean_output(str(agent(prompt)))
             lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
             para = " ".join(ln for ln in lines if not ln.startswith("- "))
             bl = [ln[2:] for ln in lines if ln.startswith("- ")]
-            return Explanation(topic=topic, mode="bedrock", model=settings.bedrock_model_id, text=para or out,
+            return Explanation(topic=topic, mode=settings.active_provider, model=settings.active_model, text=para or out,
                                bullets=bl, generated_at=now, grounded_on=grounded + ["strands-tools"])
-        except Exception as exc:  # noqa: BLE001 — any Bedrock failure falls back
-            reason = f"Bedrock call failed: {type(exc).__name__}"
-            log.warning("bedrock explanation failed", extra={"error": str(exc)})
+        except Exception as exc:  # noqa: BLE001 — any model failure falls back, labelled
+            reason = f"{settings.active_provider} model call failed: {type(exc).__name__}"
+            log.warning("model explanation failed", extra={"error": str(exc), "provider": settings.active_provider})
     return Explanation(topic=topic, mode="deterministic", model=None, text=text, bullets=bullets, generated_at=now,
                        grounded_on=grounded, fallback_reason=reason)

@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { Badge, Button, ErrorState, InlineError, Loading, PageHeader, Panel, cx } from "@/components/ui/primitives";
 import { api, useMutation, useResource, useRole } from "@/lib/api";
 import { setPref, useThemePref, type ThemePref } from "@/lib/theme";
-import type { OpSettings, Scenario, Severity } from "@/lib/types";
+import { providerLabel } from "@/lib/format";
+import type { OpSettings, ProviderStatus, Scenario, Severity } from "@/lib/types";
 
 const SEV: Severity[] = ["NORMAL", "COLD", "SEVERE"];
 
@@ -62,6 +63,26 @@ function Appearance() {
   );
 }
 
+function ModelStatus() {
+  const { data, error, reload } = useResource<ProviderStatus>("/v1/agent/status?fresh=true");
+  if (error) return <InlineError error={error} />;
+  if (!data) return <Loading rows={2} />;
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      <dt className="text-fg-muted">Provider</dt>
+      <dd>{providerLabel[data.provider] ?? data.provider}</dd>
+      <dt className="text-fg-muted">Model</dt>
+      <dd className="num">{data.model ?? "None"}</dd>
+      <dt className="text-fg-muted">Status</dt>
+      <dd className="flex flex-wrap items-center gap-2">
+        <Badge tone={data.available ? "ok" : "warn"}>{data.available ? "Reachable" : "Unavailable"}</Badge>
+        {data.reason && <span className="text-xs text-fg-muted">{data.reason}</span>}
+        <button onClick={reload} className="text-xs text-fg-muted underline-offset-2 hover:text-fg hover:underline">Check again</button>
+      </dd>
+    </dl>
+  );
+}
+
 export default function SettingsPage() {
   const role = useRole();
   const canEdit = role === "coordinator" || role === "admin";
@@ -88,6 +109,9 @@ export default function SettingsPage() {
         </Panel>
 
         <div className="space-y-4">
+          <Panel title="Language model" description="Models explain and check plans. They never set quantities, change stock or approve dispatches. When the model is unavailable, explanations are deterministic and labelled.">
+            <ModelStatus />
+          </Panel>
           <Panel title="Appearance" description="Applies to this browser only.">
             <Appearance />
           </Panel>

@@ -46,3 +46,10 @@ export const strategyColor = { nearest: C.faint, proportional: C.seriesBlue, opt
 export const roleLabel: Record<"admin" | "coordinator" | "field_volunteer" | "viewer", string> = {
   admin: "Administrator", coordinator: "Coordinator", field_volunteer: "Field volunteer", viewer: "Viewer",
 };
+
+export const providerLabel: Record<string, string> = {
+  ollama: "Ollama (self-hosted)",
+  bedrock: "Amazon Bedrock",
+  sagemaker: "Amazon SageMaker",
+  deterministic: "Deterministic (no model)",
+};

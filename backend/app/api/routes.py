@@ -117,6 +117,14 @@ def verify_observation(request: Request, obs_id: str, p: Principal = Depends(get
 
 
 # ------------------------------------------------------------------ settings
+@router.get("/agent/status")
+def agent_status(request: Request, fresh: bool = Query(default=False)):
+    """Which model provider and model are active, and whether they are reachable right now."""
+    from app.agents.providers import provider_status
+
+    return envelope(request, provider_status(request.app.state.settings, fresh=fresh).as_dict())
+
+
 @router.get("/settings")
 def get_settings_route(request: Request, pf: Platform = Depends(platform)):
     return envelope(request, pf.repo.get_settings())

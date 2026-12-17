@@ -63,13 +63,36 @@ class Settings(BaseSettings):
     weather_cache_ttl_s: int = 900
     weather_offline: bool = False  # force the bundled reference snapshot (tests / no network)
 
-    # agent
+    # agents / models
+    # model_provider picks where language models run:
+    #   ollama: self-hosted open-weight model (default; local machine or a server you run)
+    #   bedrock: Amazon Bedrock. sagemaker: interface only (hosting is planned, not built).
+    #   deterministic: no model; template explanations, always labelled.
+    model_provider: Literal["ollama", "bedrock", "sagemaker", "deterministic"] = "ollama"
+    # Legacy switch kept for existing configs: "deterministic" forces deterministic, "bedrock" forces Bedrock.
     agent_mode: Literal["auto", "bedrock", "deterministic"] = "auto"
+    ollama_host: str = Field(default="http://127.0.0.1:11434", pattern=r"^https?://[^\s/]+(:\d+)?/?$")
+    # Qwen3 4B Instruct (2507, Apache-2.0): non-thinking variant; fast, clean tool calls (see docs/benchmarks).
+    ollama_model: str = "qwen3:4b-instruct"
     bedrock_model_id: str = "us.anthropic.claude-sonnet-4-20250514-v1:0"
     bedrock_region: str = "us-east-1"
+    model_timeout_s: float = Field(default=60.0, ge=5, le=600)
+    model_max_tokens: int = Field(default=700, ge=64, le=4096)
 
     allow_reset: bool = True  # demo reset endpoint; disable for real operations
     log_level: str = "INFO"
+
+    @property
+    def active_provider(self) -> str:
+        if self.agent_mode == "deterministic":
+            return "deterministic"
+        if self.agent_mode == "bedrock":
+            return "bedrock"
+        return self.model_provider
+
+    @property
+    def active_model(self) -> str | None:
+        return {"ollama": self.ollama_model, "bedrock": self.bedrock_model_id}.get(self.active_provider)
 
     @property
     def production(self) -> bool:
@@ -87,6 +110,8 @@ class Settings(BaseSettings):
             self.internal_api_key = SecretStr(_read_secret(self.internal_api_key_secret_arn, self.aws_region))
         if self.bootstrap_admin_password is None and self.bootstrap_admin_secret_arn and self.bootstrap_admin_email:
             self.bootstrap_admin_password = SecretStr(_read_secret(self.bootstrap_admin_secret_arn, self.aws_region))
+        if self.env == "aws" and self.active_provider == "ollama":
+            raise ValueError("Lambda cannot reach a self-hosted Ollama: set WG_MODEL_PROVIDER to bedrock or deterministic in AWS")
         if self.production:
             key = self.internal_api_key.get_secret_value() if self.internal_api_key else ""
             if len(key) < 32:
