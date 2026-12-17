@@ -129,6 +129,7 @@ class Workflow(BaseModel):
     run_id: str | None = None
     robust: dict[str, Any] | None = None  # low/base/high analysis behind the recommended run
     verification: VerificationReport | None = None
+    dispatch_plan_id: str | None = None  # set when a coordinator proposes the verified plan
     finished_at: datetime | None = None
     duration_ms: float | None = None
     error: str | None = None

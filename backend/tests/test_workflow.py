@@ -275,3 +275,44 @@ def test_strands_runner_times_out_on_a_hung_model():
 def test_number_check_reads_thousands_separators():
     from app.agents.verifier import _NUM
     assert _NUM.findall("1,334.4 km for 772 people at 9.6 C") == ["1,334.4", "772", "9.6"]
+
+
+def test_only_verified_workflows_can_be_proposed(pf, monkeypatch):
+    from app.services.platform import ValidationFailed
+    from app.services.repository import ConflictError
+    eng = engine(pf, FakeRunner(honest_script()))
+    wf = eng.start(COORD, WorkflowRequest())
+    plan = eng.propose(COORD, wf.id)
+    assert plan.status.value == "PROPOSED" and plan.run_id == wf.run_id  # approval is still a separate human step
+    assert pf.repo.get_workflow(wf.id).dispatch_plan_id == plan.id
+    with pytest.raises(ConflictError):
+        eng.propose(COORD, wf.id)
+
+    real = Platform.robust_plan
+
+    def tampered(self, p, approved):
+        res = real(self, p, approved)
+        run = self.repo.get_run(res.recommended_run_id)
+        ln = run.optimised.lines[0]
+        self.repo.put_run(run.model_copy(update={"optimised": run.optimised.model_copy(
+            update={"lines": [ln.model_copy(update={"quantity": ln.quantity + 5000}), *run.optimised.lines[1:]]})}))
+        return res
+    monkeypatch.setattr(Platform, "robust_plan", tampered)
+    bad = eng.start(COORD, WorkflowRequest())
+    assert bad.status == "rejected"
+    with pytest.raises(ValidationFailed):
+        eng.propose(COORD, bad.id)
+    with pytest.raises(ValidationFailed, match="Verifier rejected"):
+        pf.create_plan(COORD, bad.run_id)  # the ordinary dispatch route refuses it too
+
+
+def test_propose_rechecks_against_current_stock(pf, repo):
+    eng = engine(pf, FakeRunner(honest_script()))
+    wf = eng.start(COORD, WorkflowRequest())
+    run = repo.get_run(wf.run_id)
+    src = run.optimised.lines[0].source_id
+    loc = repo.get_location(src)
+    repo.put_location(loc.model_copy(update={"stock": 0, "version": loc.version + 1}), loc.version)
+    from app.services.platform import ValidationFailed
+    with pytest.raises(ValidationFailed, match="no longer passes"):
+        eng.propose(COORD, wf.id)

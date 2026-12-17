@@ -119,6 +119,26 @@ class WorkflowEngine:
         self.pf.audit(p, "agent.workflow.cancel", "workflow", wf_id)
         return wf.model_copy(update={"cancel_requested": True})
 
+    def propose(self, p: Principal, wf_id: str):
+        """Turn a verified workflow's plan into a PROPOSED dispatch plan. Approval stays a separate human step."""
+        p.require(Role.COORDINATOR)
+        wf = self.pf.repo.get_workflow(wf_id)
+        if wf.status not in ("verified", "verified_with_warnings") or not wf.run_id:
+            raise ValidationFailed(f"only a verified workflow can be proposed (this one is {wf.status})")
+        if wf.dispatch_plan_id:
+            raise ConflictError(f"workflow {wf_id} already proposed plan {wf.dispatch_plan_id}")
+        run = self.pf.repo.get_run(wf.run_id)
+        _, a = self.pf.assessments()
+        recheck = V.plan_checks(run, a, wf.request.approved_unverified_sources, self.pf.scenario().id)
+        failed = [c for c in recheck if not c.passed and c.severity == "error"]
+        if failed:  # inputs changed since verification: re-run rather than dispatch a stale plan
+            raise ValidationFailed("the plan no longer passes its checks: " +
+                                   "; ".join(f"{c.label} ({c.detail})" for c in failed)[:400])
+        plan = self.pf.create_plan(p, wf.run_id)
+        self.pf.repo.put_workflow(self.pf.repo.get_workflow(wf_id).model_copy(update={"dispatch_plan_id": plan.id}))
+        self.pf.audit(p, "agent.workflow.propose", "workflow", wf_id, plan_id=plan.id, run_id=wf.run_id)
+        return plan
+
     # ---------------------------------------------------------------- execution
     def _execute(self, wf: Workflow, p: Principal) -> Workflow:
         t0 = time.perf_counter()

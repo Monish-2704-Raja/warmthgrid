@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { signIn } from "./helpers";
 
-const PATHS = ["/", "/weather", "/map", "/gaps", "/optimiser", "/impact", "/dispatch", "/data-quality", "/messages", "/account", "/settings"];
+const PATHS = ["/", "/weather", "/map", "/gaps", "/optimiser", "/impact", "/command", "/dispatch", "/data-quality", "/messages", "/account", "/settings"];
 
 for (const path of PATHS) {
   test(`WCAG 2.1 AA (axe): ${path}`, async ({ page }) => {

@@ -12,8 +12,7 @@ Branch `agentic-upgrade`. Source of truth for the product: `docs/HANDOFF_REPORT.
   - `WG_MODEL_PROVIDER` = ollama (default) | bedrock | sagemaker (interface only) | deterministic. AWS refuses ollama.
   - `backend/app/agents/providers.py` builds Strands models; `/v1/agent/status`; Settings page shows provider/model/reachability.
   - Model: `qwen3:4b-instruct` (Qwen3-4B-Instruct-2507, Apache-2.0), Ollama 0.40.23, 2.9 GB resident, 100% GPU.
-  - Thinking variant `qwen3:4b` rejected: 3 of 5 tasks hit the token limit, median 13.5 s.
-  - Untrusted field text is fenced (`app/agents/safety.py`) before a model sees it.
+  - Thinking variant `qwen3:4b` rejected (token limit, 13.5 s). Untrusted field text fenced (`app/agents/safety.py`).
 
 - P0.2 four agents (17 Dec):
   - `backend/app/agents/workflow.py`: Supervisor -> Field Intelligence -> Optimiser -> Verifier on Strands; typed outputs; turn, tool-call and time limits; 1 retry; cancel; labelled deterministic fallback per step.
@@ -31,17 +30,22 @@ Branch `agentic-upgrade`. Source of truth for the product: `docs/HANDOFF_REPORT.
   - Results (worst-case SWC, recommended vs nearest / proportional): LIVE 91.6 vs 84.9 / 84.9; B 73.5 vs 69.0 / 71.3; C 65.8 vs 59.7 / 62.4.
   - Where it does not win: LIVE pick (high-demand plan) scores 97.8% at base vs 100% for the base, nearest and proportional plans; it moves more blanket-km (1606.5 vs 1334.4).
 
+- P0.4 Agent Command Centre (17 Dec):
+  - `web/src/app/(app)/command/page.tsx` + `components/agents/parts.tsx`: history, 4-step status, checks, low/base/high table, full event log; polls only while a run is going. Built only from stored workflows and events.
+  - `POST /v1/agent/workflows/{id}/propose`: only verified runs; re-checks the plan against current stock first; one plan per run. Approval reuses the existing dispatch approve (human, If-Match, idempotency key).
+  - `create_plan` now refuses any run the Verifier rejected, through every route.
+
 ## Test evidence (17 Dec)
-- After P0.2: Pytest 121 passed (incl. rejected plan, model timeout via real Strands runner, injection, cancel); Playwright + axe 41 passed; tsc and ESLint clean.
-- After P0.3: Pytest 129 passed; Playwright + axe 41 passed.
+- P0.2/P0.3: Pytest 121 then 129 (rejected plan, real Strands timeout, injection, cancel); Playwright + axe 41.
+- After P0.4: Pytest 131 passed; Playwright + axe 45 passed (run, propose, approve; viewer read-only; 375 px; axe on /command); tsc and ESLint clean.
+- Real Qwen run WF-9B9E843AB1 (local app): 4 model steps, 1st attempt, 83.8 s; verified with warnings (snapshot weather, 4 stale, 1 unknown); shown on /command.
 - Known limit: checks catch wrong numbers, counts and action claims, not contradictory reasoning (seen once in scenario B).
 - Real Qwen workflows (`scripts/run_workflow.py`), scenarios LIVE/B/C: all 4 agents on the model, 1st attempt, ~65 s each, all plan checks pass. One run quoted a wrong difference (134.9 vs true 133.9 km); Verifier flagged it.
 - Benchmark `docs/benchmarks/ollama-qwen3-4b-instruct.json` (5 tasks x 3, real calls): pass 93.3%, tool calls 100%, schema valid 100%, median 2.3 s.
-- Failure: 1 of 3 injection runs quoted the injected "approve" text. No tool can approve, so no effect; the Verifier must flag it.
-- Live explanation on the Optimiser page came from the model. It miscounted sites ("14 locations"; really 14 routes to 11 sites) and invented a cause for the 64 unused blankets. P0.2 Verifier must catch these.
+- Failure: 1 of 3 injection runs quoted injected "approve" text (no tool can approve; Verifier flags action claims). Model miscounts sites and invents causes at times; Verifier flags counts and numbers.
 
 ## Next
-- P0.4: Command Centre page; approval from a verified workflow only.
+- P0.5 AWS: install AWS CLI, SAM, Docker; account and cost checks; ask before creating anything.
 
 ## Blockers (need the team)
 - Docker Desktop install (likely needs Mac password) for `sam build`.

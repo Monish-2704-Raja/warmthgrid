@@ -151,6 +151,12 @@ def cancel_workflow(request: Request, wf_id: str = Path(pattern=ID), p: Principa
     return envelope(request, request.app.state.workflows.cancel(p, wf_id))
 
 
+@router.post("/agent/workflows/{wf_id}/propose", status_code=201)
+def propose_workflow(request: Request, wf_id: str = Path(pattern=ID), p: Principal = Depends(get_principal)):
+    """Create a PROPOSED dispatch plan from a verified workflow. A coordinator still has to approve it."""
+    return envelope(request, request.app.state.workflows.propose(p, wf_id))
+
+
 @router.get("/settings")
 def get_settings_route(request: Request, pf: Platform = Depends(platform)):
     return envelope(request, pf.repo.get_settings())

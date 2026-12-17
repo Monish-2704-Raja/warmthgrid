@@ -245,3 +245,26 @@ export interface DataQuality {
   weather: { source: string; last_error: string | null };
   mean_confidence: number | null;
 }
+
+// ----------------------------------------------------------------- agent workflows
+export type AgentName = "supervisor" | "field_intelligence" | "optimiser" | "verifier";
+export type WorkflowStatus = "running" | "verified" | "verified_with_warnings" | "rejected" | "failed" | "cancelled";
+export interface WfCheck { id: string; label: string; scope: "plan" | "data" | "explanation"; passed: boolean; severity: "error" | "warning"; detail: string }
+export interface WfStep { step: AgentName; status: "ok" | "fallback" | "failed" | "skipped" | "cancelled"; mode: "model" | "deterministic"; attempts: number; duration_ms: number; fallback_reason: string | null; output: Record<string, unknown> | null }
+export interface RobustOutcome { people_expected: number; people_covered: number; people_uncovered: number; severity_weighted_coverage_pct: number; min_coverage_pct: number; shortage_sites: number; sources_left_short: number }
+export interface RobustCandidate { id: string; label: string; kind: string; solved_at: string; run_id: string | null; dispatchable: boolean; blankets_moved: number; blanket_km: number; routes: number; outcomes: Record<"low" | "base" | "high", RobustOutcome>; worst_swc_pct: number; worst_level: string; worst_people_uncovered: number; max_regret_pct: number }
+export interface RobustAnalysis { scenario_id: string; assumptions: { level: "low" | "base" | "high"; multiplier: number; people_expected: number; sites_short: number; description: string }[]; candidates: RobustCandidate[]; best_overall: string; recommended: string; recommended_run_id: string | null; rationale: string; caveats: string[] }
+export interface Workflow {
+  id: string; created_at: string; created_by: string; status: WorkflowStatus; provider: ModelProvider; model: string | null;
+  request: { goal: string | null; approved_unverified_sources: string[] }; scenario_id: string;
+  plan: { steps: string[]; focus: string[]; rationale: string } | null;
+  steps: WfStep[]; run_id: string | null; robust: RobustAnalysis | null;
+  verification: { verdict: "pass" | "warn" | "reject"; checks: WfCheck[]; model_comment: { comment: string; concerns: string[] } | null; explanation_reliable: boolean } | null;
+  dispatch_plan_id: string | null; finished_at: string | null; duration_ms: number | null; error: string | null; simulated: boolean;
+}
+export interface AgentEvent {
+  id: string; workflow_id: string; seq: number; at: string; agent: AgentName;
+  kind: "step_started" | "model_call" | "tool_call" | "output" | "validation" | "retry" | "fallback" | "error" | "step_finished" | "cancelled";
+  provider: string; model: string | null; tool: string | null; attempt: number; input_ref: string | null;
+  output: unknown; duration_ms: number | null; error: string | null; validation: Record<string, unknown> | null;
+}

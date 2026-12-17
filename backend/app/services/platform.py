@@ -285,6 +285,9 @@ class Platform:
     def create_plan(self, p: Principal, run_id: str) -> DispatchPlan:
         p.require(Role.COORDINATOR)
         run = self.repo.get_run(run_id)
+        rejected = [w.id for w in self.repo.list_workflows(50) if w.run_id == run_id and w.status == "rejected"]
+        if rejected:
+            raise ValidationFailed(f"the Verifier rejected this plan in workflow {rejected[0]}; it cannot be dispatched")
         for other in self.repo.list_plans():
             if other.run_id == run_id and other.status in ACTIVE_PLAN_STATES:
                 raise ConflictError(f"run {run_id} already has active plan {other.id} (duplicate dispatch protection)")
