@@ -4,45 +4,77 @@
 
 WarmthGrid is a winter-relief coordination platform for a night-shelter coordinator at an urban relief NGO in Delhi. On a cold night it answers one question in under a minute: *which blankets should move where before nightfall, and why?*
 
-It combines a live Open-Meteo forecast, field headcounts and inventory, an explainable priority score, a mixed-integer linear programme (SciPy / HiGHS), a head-to-head comparison against two conventional strategies, and a read-only AI coordinator (Strands Agents on Amazon Bedrock). A human approves every dispatch, and stock moves only after delivery is confirmed.
+It combines:
+- a live Open-Meteo forecast;
+- field headcounts and inventory, each value tagged with how far it can be trusted;
+- an explainable priority score;
+- a mixed-integer linear programme (SciPy / HiGHS), tested at low, base and high demand;
+- a comparison against two conventional strategies;
+- four AI agents built with **Strands Agents** (AWS's open-source agent SDK), running a local open-weight model.
+
+The optimiser decides every quantity. Code checks decide whether a plan stands. A human approves every dispatch, and stock moves only after a delivery is confirmed.
 
 Team Nexora · Winter Hacks 2026 (WeMakeDevs × AWS Builder Center)
 
-> **SIMULATED DATA — NOT VERIFIED FIELD OBSERVATIONS.** Shelter, street-site and inventory figures are a clearly labelled simulated Delhi pilot dataset placed at real neighbourhood coordinates (OpenStreetMap). They are not DUSIB records and do not describe real operating shelters. The weather forecast is real (Open-Meteo) unless a simulated scenario is selected.
+> **SIMULATED DATA — NOT VERIFIED FIELD OBSERVATIONS.** Shelter, street-site and inventory figures are a clearly labelled simulated Delhi pilot dataset at real neighbourhood coordinates. They are not DUSIB records and do not describe real operating shelters.
 
 ![Overview](docs/screenshots/overview.png)
 
-## What it does
+## Data modes
 
-| Engine | What it does | Where |
+| Mode | Weather | Shelters, people, stock |
 |---|---|---|
-| Weather intelligence | Open-Meteo forecast for Delhi with timeout, retries, a 15-minute cache, a last-good fallback and freshness flags. Classifies tonight as NORMAL / COLD / SEVERE (internal prototype rule) and separately reports the IMD cold-wave reference criterion. | `backend/app/engines/weather.py` |
-| Vulnerability score | Explainable 0–100 priority score from cold exposure, gap ratio, unmet scale and data uncertainty. Every factor is shown. It is a prototype prioritisation aid, not a medical risk assessment. | `backend/app/engines/assessment.py` |
-| Warmth gap detection | `Expected = Headcount + Scenario adjustment`, `Gap = max(0, Expected − Blankets)`. Every value carries VERIFIED / ESTIMATED / STALE / UNKNOWN provenance, and unknowns are never silently zero. | `backend/app/engines/assessment.py` |
-| Allocation optimiser | MILP over `x[i,j]` blankets from source *i* to site *j*. It maximises severity-weighted coverage minus a distance penalty, subject to supply, demand, a fairness floor and route length. Unverified stock is held back unless a coordinator approves it. Every result is re-verified against the constraints, with a deterministic greedy fallback. | `backend/app/engines/allocation.py` |
-| Counterfactual impact | Nearest-source vs proportional vs optimised on identical inputs: coverage, people left without, sites short, blanket-km, utilisation, Jain fairness, worst-site coverage and severity-weighted coverage. | `backend/app/engines/allocation.py` |
-| AI relief coordinator | Strands Agent with read-only tools explains allocations, priorities, weather, data quality, comparisons and dispatch summaries. It cannot change data, approve or confirm. A deterministic explanation is used when Bedrock is not configured. | `backend/app/engines/agent.py` |
-| Dispatch management | Propose → coordinator review → approve → issue instructions → confirm delivery → inventory update → audit. Idempotency keys, `If-Match` optimistic locking and transactional delivery commits. | `backend/app/services/platform.py` |
+| **Live forecast** (default) | Real Open-Meteo forecast for Delhi | Simulated pilot data, labelled on every page |
+| **Scenarios A, B and C** (demo) | Simulated: normal winter, severe cold wave, inventory disruption | Simulated pilot data |
 
-Three simulated scenarios (A normal winter, B severe cold wave, C inventory disruption) re-run the whole pipeline; LIVE uses the real forecast.
+There is no real shelter or stock feed yet. The connectors for official sources (NDMA SACHET alerts, DUSIB occupancy) are planned, not built. Simulated shortages are never attached to real shelters.
 
-### Honest results
+## What runs where
 
-In scenario B (2.5 °C, 291 dispatchable blankets for 980 expected people) all three strategies cover the same 850 people, because supply is the binding limit. The difference is *who* gets covered and at what cost:
-
-| Metric | Nearest-source | Proportional | WarmthGrid |
+| Component | Open source? | What it does here | Verified |
 |---|---|---|---|
-| Severity-weighted coverage | 80.3 % | 83.6 % | **86.7 %** |
-| Worst-site coverage | 0 % | 68.2 % | **68.4 %** |
-| Fairness (Jain) | 0.753 | 0.981 | **0.983** |
-| Sites still short | **5** | 11 | **5** |
-| Blanket-km moved | 2,173 | 1,819.6 | **1,564.6** |
+| **Strands Agents** 1.70 (AWS, Apache-2.0) | Yes | Supervisor, Field Intelligence, Optimiser and Verifier agents with real tool calls | Yes: real runs on Qwen, locally and inside a local Lambda |
+| **AWS SAM CLI** 1.175 (AWS, Apache-2.0) | Yes | Builds the three Lambda container images and runs them locally (`sam local start-api`, `start-lambda`, `invoke`) | Yes: the full agent run, API and scheduled refresh |
+| **AWS Lambda Python base image** (`public.ecr.aws/lambda/python:3.12`) | Free image | The same runtime the cloud Lambdas use | Yes, locally |
+| **Amazon DynamoDB Local** 2.6 (AWS, free) | Free local edition | The real DynamoDB code path: single table, conditional writes, transactions, TTL | Yes: integration tests and the local Lambdas |
+| **Ollama** + **Qwen3 4B Instruct 2507** (Apache-2.0) | Yes | Local model behind Strands; about 2.3 s per answer, 4 GB, all on the GPU | Yes |
+| AWS cloud: API Gateway, Lambda, DynamoDB, S3, SNS, EventBridge, Secrets Manager, Bedrock, Amplify | No | Defined in `infra/template.yaml` and `amplify.yml` | **Not deployed.** The template passes `sam validate --lint` and cfn-lint only |
 
-In scenario C proportional allocation edges out the optimiser on worst-site coverage, and the app shows that too. No improvement is fabricated: every figure is computed live from the same inputs (see the input digest on the Impact page).
+**Not deployed to AWS.** No AWS account was activated for this project, and nothing in this repository claims a cloud deployment. S3 snapshots, SNS alerts and Bedrock are not exercised locally.
 
-## Quick start (no AWS credentials needed)
+## The agents
 
-Requirements: Python 3.12, Node 22.
+| Agent | Job | Tools (typed, read-only, built on the existing engines) |
+|---|---|---|
+| Supervisor | Plans the run | `get_situation` |
+| Field Intelligence | Weather, stock, freshness, conflicts, provenance | `get_weather`, `get_data_quality`, `get_field_reports` (field text is fenced as untrusted data) |
+| Optimiser | Runs the MILP at three demand levels and explains the pick | `run_optimiser`, `get_allocation`, `compare_strategies`, `compare_demand_levels` |
+| Verifier | Challenges the result | `get_check_results`, `get_agent_claims` |
+
+Rules the code enforces, whatever a model says:
+- Models never set quantities, change stock or approve anything.
+- 15 code checks decide the verdict. A rejected plan cannot be dispatched by any route.
+- Every step has step, tool-call and time limits, one retry and cancellation. If the model is unavailable, the step falls back to a deterministic answer that is labelled as such.
+- Every model call, tool call, validation, retry and error is stored as an event. The **Agent command centre** page shows only those stored events.
+
+Measured on this Mac (Apple M5, 16 GB):
+- A full four-agent run takes 65–86 s.
+- Benchmark of 5 tasks × 3 runs: 93.3 % pass, 100 % tool use, 100 % valid structured output.
+- Details: [docs/benchmarks/](docs/benchmarks/).
+
+Known limit: the checks catch wrong numbers, wrong counts and claims of approval. They don't catch a wrong comparison written in words.
+
+## Quick start (no AWS account or credentials)
+
+Requirements: Python 3.12, Node 22, Ollama.
+
+```bash
+brew install ollama && ollama serve
+```
+
+```bash
+ollama pull qwen3:4b-instruct
+```
 
 ```bash
 cd backend && python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
@@ -56,12 +88,42 @@ cd backend && .venv/bin/uvicorn app.main:app --port 8787
 cd web && npm install && npm run dev
 ```
 
-Open http://localhost:3000. Switch role from the profile menu (viewer, field volunteer, coordinator, admin) to see role-based permissions. **Settings → Restore demo data** resets the pilot dataset.
+Open http://localhost:3000 and sign in. The local test accounts are `admin@`, `coordinator@`, `field@` and `viewer@example.org`. Their password is `WG_DEMO_USER_PASSWORD` in `backend/.env`, which git ignores. Admins and coordinators set up an authenticator app at first sign-in.
 
-Or with Docker:
+Without Ollama the app still works: every agent step uses its labelled deterministic fallback.
+
+## Run the Lambdas locally with AWS SAM (no AWS account)
+
+Requires Docker Desktop and the SAM CLI (`brew install aws-sam-cli`). The script starts DynamoDB Local, creates the table, builds the images and writes a git-ignored local copy of the template that points at this Mac:
 
 ```bash
-docker compose up --build
+./infra/local/up.sh
+```
+
+Then, each in its own terminal:
+
+```bash
+cd infra && sam local start-lambda -t .aws-sam/build/template.local.yaml --port 3001 --warm-containers LAZY
+```
+
+```bash
+cd infra && sam local start-api -t .aws-sam/build/template.local.yaml --port 3005 --warm-containers EAGER
+```
+
+```bash
+cd web && WG_API_URL=http://127.0.0.1:3005 WG_INTERNAL_API_KEY="$(cat ../infra/.aws-sam/build/local-internal-key.txt)" NEXT_DIST_DIR=.next-sam npx next dev --port 3002
+```
+
+Open http://localhost:3002. What happens when you start an agent run:
+1. The API Lambda saves the run in DynamoDB Local.
+2. It hands the run to `WorkflowFunction` through an asynchronous invoke on `sam local start-lambda` and answers at once.
+3. The worker runs the four Strands agents against Ollama.
+4. The page updates as events arrive.
+
+Docker Desktop's socket is not the default one SAM looks for. If SAM says it can't find Docker, run:
+
+```bash
+export DOCKER_HOST=unix://$HOME/.docker/run/docker.sock
 ```
 
 ## Tests
@@ -71,42 +133,29 @@ cd backend && .venv/bin/pytest
 ```
 
 ```bash
+cd backend && WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010 .venv/bin/pytest tests/test_dynamodb_local.py
+```
+
+```bash
 cd web && npx playwright install chromium && npm run test:e2e
 ```
 
-75 backend tests (engines, property tests of optimiser constraints, API, RBAC, idempotency, DynamoDB via moto, security guards) and 27 Playwright tests (all nine pages, map interaction, 375 px responsive, reduced motion, axe WCAG 2.1 AA on every page, and the full ten-step coordinator workflow). See [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
-
-## AWS
-
-`infra/template.yaml` (AWS SAM) defines:
-- HTTP API (API Gateway) with a Cognito JWT authorizer and throttling.
-- Container-image Lambdas for the API and a scheduled job.
-- DynamoDB single table with PITR, TTL and SSE.
-- Encrypted S3 snapshot bucket.
-- SNS alerts.
-- EventBridge Scheduler (every 30 min).
-- Least-privilege IAM, JSON logs with retention, and an error alarm.
-
-The web app deploys to AWS Amplify Hosting via `amplify.yml`. Bedrock is used when the Lambda role can invoke the configured model.
-
-```bash
-cd infra && sam build && sam deploy --guided
-```
-
-**Deployment status:** the template passes `cfn-lint` with no findings, but it has **not** been deployed from this workspace (the SAM, AWS and Docker CLIs were not available here). Nothing in this repository claims a live AWS deployment. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+Latest results:
+- **Backend:** 136 tests pass, including 2 against DynamoDB Local (the full ten-step workflow, and an agent run whose events and proposed plan persist). They cover engines, the optimiser's constraints, robust planning, agents (rejected plan, model timeout, injection text, cancel, worker hand-off), auth and two-step verification, idempotency, and security guards.
+- **Browser (Playwright):** 45 tests pass, with axe WCAG 2.1 AA checks on every page, a 375 px layout and the full coordinator flow.
 
 ## Documentation
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): system design, data model, optimiser formulation, security model
-- [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md): acceptance checklist and known limitations
-- [docs/TEST_REPORT.md](docs/TEST_REPORT.md) · [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md)
-- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md): three-minute demo · [docs/HACKATHON_WRITEUP.md](docs/HACKATHON_WRITEUP.md)
+- [ARCHITECTURE.md](ARCHITECTURE.md): system design, agents, data model, optimiser formulation, security model
+- [docs/STATUS.md](docs/STATUS.md): what is done, evidence, next steps and blockers
+- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md): the three-minute demo
+- [docs/TEST_REPORT.md](docs/TEST_REPORT.md) · [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) · [docs/HACKATHON_WRITEUP.md](docs/HACKATHON_WRITEUP.md)
 
 ## Repository layout
 
 ```
-backend/   FastAPI app, engines, repository (memory | DynamoDB), Lambda handlers, pytest
-web/       Next.js 15 app (Tailwind v4, Motion, ECharts, MapLibre), Playwright e2e
-infra/     AWS SAM template and samconfig
-docs/      screenshots, test report, security review, demo script, write-up
+backend/   FastAPI app, engines, agents (Strands), repository (memory | DynamoDB), Lambda handlers, pytest
+web/       Next.js app (Tailwind v4, Motion, ECharts, MapLibre), Playwright e2e
+infra/     AWS SAM template, samconfig, local/ (DynamoDB Local compose file, local template script)
+docs/      status, benchmarks, screenshots, test report, security review, demo script, write-up
 ```

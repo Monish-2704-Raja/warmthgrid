@@ -45,3 +45,4 @@ public/maplibre/
 /playwright-report
 /.next-build
 /.next-e2e
+/.next-sam

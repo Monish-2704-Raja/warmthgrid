@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     storage: Literal["memory", "dynamodb"] = "memory"
     state_file: str | None = None  # e.g. ".data/state.json" for local persistence
     table_name: str = "warmthgrid"
+    # Local only: point the DynamoDB client at DynamoDB Local (AWS's official local edition), e.g.
+    # http://localhost:8010. Refused in AWS so data can never be redirected away from the real table.
+    dynamodb_endpoint: str | None = Field(default=None, pattern=r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?/?$")
     snapshot_bucket: str | None = None
     alert_topic_arn: str | None = None
     aws_region: str = "ap-south-1"
@@ -90,6 +93,8 @@ class Settings(BaseSettings):
     # AWS: agent runs outlast API Gateway's 30 s limit, so the API hands each run to this worker
     # Lambda with an asynchronous invoke. Unset locally (runs use a background thread).
     workflow_function_name: str | None = Field(default=None, max_length=140, pattern=r"^[A-Za-z0-9:_-]+$")
+    # Local only: send that hand-off to `sam local start-lambda` (e.g. http://host.docker.internal:3001).
+    lambda_endpoint: str | None = Field(default=None, pattern=r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?/?$")
     workflow_max_s: float = Field(default=900.0, ge=60, le=900)  # worker timeout; older "running" rows are orphans
 
     allow_reset: bool = True  # demo reset endpoint; disable for real operations
@@ -123,6 +128,8 @@ class Settings(BaseSettings):
             self.internal_api_key = SecretStr(_read_secret(self.internal_api_key_secret_arn, self.aws_region))
         if self.bootstrap_admin_password is None and self.bootstrap_admin_secret_arn and self.bootstrap_admin_email:
             self.bootstrap_admin_password = SecretStr(_read_secret(self.bootstrap_admin_secret_arn, self.aws_region))
+        if self.env == "aws" and (self.dynamodb_endpoint or self.lambda_endpoint):
+            raise ValueError("WG_DYNAMODB_ENDPOINT / WG_LAMBDA_ENDPOINT are for local AWS tools only and are refused in AWS")
         if self.env == "aws" and self.active_provider == "ollama":
             raise ValueError("Lambda cannot reach a self-hosted Ollama: set WG_MODEL_PROVIDER to bedrock or deterministic in AWS")
         if self.production:

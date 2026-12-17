@@ -28,7 +28,7 @@ def workflow(event, context):  # noqa: ARG001
     if not wf_id.startswith("WF-") or len(wf_id) > 20:
         raise ValueError("bad workflow id")
     wf = app.state.workflows.run_handed_off(wf_id, user_id, role)
-    log.info("workflow finished", extra={"workflow_id": wf.id, "status": wf.status})
+    logging.getLogger("warmthgrid.worker").info("workflow finished", extra={"workflow_id": wf.id, "status": wf.status})
     return {"ok": True, "workflow_id": wf.id, "status": wf.status}
 
 

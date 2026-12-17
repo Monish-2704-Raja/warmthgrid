@@ -143,7 +143,8 @@ class WorkflowEngine:
         import boto3
 
         payload = {"workflow_id": wf.id, "user_id": p.user_id, "role": p.role.value}
-        boto3.client("lambda", region_name=self.settings.aws_region).invoke(
+        kw = {"endpoint_url": self.settings.lambda_endpoint} if self.settings.lambda_endpoint else {}
+        boto3.client("lambda", region_name=self.settings.aws_region, **kw).invoke(
             FunctionName=self.settings.workflow_function_name, InvocationType="Event",
             Payload=json.dumps(payload).encode())
 

@@ -1,6 +1,8 @@
 """FastAPI application factory. Runs locally under uvicorn and on AWS Lambda via Mangum."""
 from __future__ import annotations
 
+import os
+
 import logging
 import time
 import uuid
@@ -30,9 +32,21 @@ log = logging.getLogger("warmthgrid.api")
 MAX_BODY = 64 * 1024
 
 
+def dynamodb_client(s: Settings):
+    """One boto3 client for every DynamoDB store; DynamoDB Local when WG_DYNAMODB_ENDPOINT is set."""
+    import boto3
+
+    if s.dynamodb_endpoint:
+        # DynamoDB Local accepts any credentials; set placeholders only if none are configured.
+        os.environ.setdefault("AWS_ACCESS_KEY_ID", "local")
+        os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "local")
+        return boto3.client("dynamodb", region_name=s.aws_region, endpoint_url=s.dynamodb_endpoint)
+    return boto3.client("dynamodb", region_name=s.aws_region)
+
+
 def build_repo(s: Settings) -> Repository:
     if s.storage == "dynamodb":
-        repo = DynamoRepository(s.table_name, s.aws_region)
+        repo = DynamoRepository(s.table_name, s.aws_region, client=dynamodb_client(s))
         if not repo.list_locations():
             locs, obs = build_seed()
             repo.reset(locs, obs)
@@ -46,13 +60,13 @@ def build_repo(s: Settings) -> Repository:
 
 def build_auth_store(s: Settings) -> AuthStore:
     if s.storage == "dynamodb":
-        return DynamoAuthStore(s.table_name, s.aws_region)
+        return DynamoAuthStore(s.table_name, s.aws_region, client=dynamodb_client(s))
     return MemoryAuthStore(s.auth_state_file)
 
 
 def build_message_store(s: Settings) -> MessageStore:
     if s.storage == "dynamodb":
-        return DynamoMessageStore(s.table_name, s.aws_region)
+        return DynamoMessageStore(s.table_name, s.aws_region, client=dynamodb_client(s))
     return MemoryMessageStore(s.message_state_file)
 
 

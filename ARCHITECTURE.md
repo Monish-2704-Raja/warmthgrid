@@ -2,34 +2,46 @@
 
 ## System overview
 
+Two ways to run the same code. Only the first has been run end to end; the second is a template that has not been deployed.
+
+**1. Local, with AWS open-source tools (verified)**
+
 ```mermaid
 flowchart LR
-  subgraph Browser
-    UI[Next.js 15 app<br/>MapLibre · ECharts · Motion]
+  UI[Next.js web server<br/>sessions · BFF proxy] -->|X-Internal-Key| API
+  subgraph SAM[AWS SAM CLI: sam local, Lambda container images]
+    API[ApiFunction<br/>FastAPI via Mangum]
+    WF[WorkflowFunction<br/>4 Strands agents]
+    SCH[ScheduledFunction]
   end
-  subgraph AWS
-    AMP[Amplify Hosting] --> UI
-    APIGW[API Gateway HTTP API<br/>Cognito JWT authorizer · throttling]
-    L1[Lambda: API<br/>FastAPI via Mangum]
-    L2[Lambda: scheduled refresh]
-    EB[EventBridge Scheduler<br/>every 30 min]
-    DDB[(DynamoDB<br/>single table)]
-    S3[(S3 snapshots)]
-    SNS[SNS alerts]
-    BR[Amazon Bedrock<br/>Strands Agents]
-  end
-  OM[Open-Meteo forecast API]
-  UI -->|HTTPS JSON| APIGW --> L1
-  L1 --> DDB
-  L1 -->|read-only tools| BR
-  L1 --> OM
-  EB --> L2 --> OM
-  L2 --> DDB
-  L2 --> S3
-  L2 --> SNS
+  API -->|async invoke via start-lambda| WF
+  API --> DDB[(DynamoDB Local<br/>Docker)]
+  WF --> DDB
+  SCH --> DDB
+  WF -->|Strands OllamaModel| OL[Ollama<br/>Qwen3 4B Instruct]
+  API --> OM[Open-Meteo]
+  SCH --> OM
 ```
 
-Locally, the same FastAPI app runs under uvicorn with an in-memory repository (optionally persisted to a JSON file), the deterministic explainer, and demo header roles. No AWS credentials are needed.
+Without SAM, the same FastAPI app also runs directly under uvicorn, with an in-memory repository (optionally saved to a JSON file) and agent runs on a background thread. No AWS account or credentials are needed for either path.
+
+**2. AWS cloud (`infra/template.yaml`, not deployed)**
+
+```mermaid
+flowchart LR
+  AMP[Amplify Hosting: Next.js] -->|X-Internal-Key from Secrets Manager| APIGW[API Gateway HTTP API]
+  APIGW --> L1[Lambda: API]
+  L1 -->|async invoke| L3[Lambda: agent worker]
+  EB[EventBridge Scheduler<br/>every 30 min] --> L2[Lambda: scheduled refresh]
+  L1 --> DDB[(DynamoDB)]
+  L3 --> DDB
+  L2 --> DDB
+  L2 --> S3[(S3 snapshots)]
+  L2 --> SNS[SNS alerts]
+  L3 -->|Strands BedrockModel| BR[Bedrock: open-weight model<br/>or deterministic mode]
+```
+
+The worker Lambda exists because an agent run (1–2 min on a model) outlasts API Gateway's 30 s limit: the API saves the run, invokes the worker asynchronously (no retries, at most 2 concurrent) and answers at once, and the page polls the stored events. The config refuses Ollama, DynamoDB Local and local Lambda endpoints when `WG_ENV=aws`.
 
 ## Backend layers
 
@@ -53,6 +65,8 @@ The engines never call the LLM, and the LLM never writes data. The optimiser run
 | `PLAN` | plan id | Dispatch plan and lines (`version`) |
 | `AUDIT#YYYY-MM-DD` | timestamp#id | Append-only audit event |
 | `IDEM` | key | Idempotency record (request fingerprint, response) with TTL `expires` |
+| `WF` | workflow id | Agent run: plan, steps, robust analysis, verification, proposed plan id |
+| `WFEV#<workflow id>` | sequence | Agent event (append-only) |
 
 Every write to a location or plan is conditional on `version`. A delivery commits the plan line, the source stock and the destination stock in one `TransactWriteItems`, so either all of them change or none do.
 
@@ -124,18 +138,31 @@ PROPOSED ──approve──▶ APPROVED ──issue──▶ DISPATCHED ──c
 - Every mutation needs `If-Match: <plan version>`. Retries with the same `Idempotency-Key` replay the stored response, and a key reused with a different body returns 409.
 - Delivery rejects duplicates and over-delivery. Inventory changes only at confirmed delivery.
 
-## AI relief coordinator
+## Agents (Strands Agents)
 
-A Strands `Agent` on a `BedrockModel` gets four read-only tools: `get_weather`, `get_priorities`, `get_allocation` and `get_deterministic_summary`. The system prompt forbids inventing figures and states that the agent cannot approve, dispatch, confirm or edit.
+`backend/app/agents/`. The model provider is a setting: `ollama` (local default), `bedrock`, `deterministic` (and an empty `sagemaker` slot). Strands builds an `OllamaModel` or `BedrockModel` (`providers.py`).
 
-If Bedrock is unavailable (no credentials, `WG_AGENT_MODE=deterministic`, or an error), the same topics are answered by a deterministic template explainer built from the engine output. The UI labels which source produced each explanation.
+| Step | Output type | Tools | Code that overrides the model |
+|---|---|---|---|
+| Supervisor | `RunPlan` | `get_situation` | The three specialist steps always run, in order |
+| Field Intelligence | `FieldBrief` | `get_weather`, `get_data_quality`, `get_field_reports` | Stale and unknown site lists are replaced with the real ones; differences are recorded |
+| Optimiser | `OptimiserSummary` | `run_optimiser`, `get_allocation`, `compare_strategies`, `compare_demand_levels` | The solver runs even if the model doesn't call it; the tool takes no quantities |
+| Verifier | `VerifierComment` | `get_check_results`, `get_agent_claims` | 15 code checks (`verifier.py`) set the verdict; model text cannot change it |
+
+- **Running a step:** `runner.py` runs each step with a turn limit, a tool-call budget, a wall-clock timeout and a cancel signal. Each step gets one retry, then a deterministic fallback that is labelled as such.
+- **Event log:** `workflow.py` saves every step start, model call, tool call, output, validation, retry, fallback and error as an `AgentEvent`.
+- **Untrusted text:** field-report text reaches a model only inside a fence that marks it as untrusted data (`safety.py`).
+- **Proposing and approving:** a dispatch plan can be proposed only from a verified run. It is re-checked against current stock first, and `create_plan` refuses any run the Verifier rejected. Approval is the existing human step.
+
+The older single-agent explainer (`engines/agent.py`) still serves the per-page "Explain" buttons with the same provider setting.
 
 ## Security model
 
-- **Authentication:** Cognito user pool, admin-created users only, optional TOTP MFA. API Gateway validates the JWT, and the role comes from `custom:role` (admin-writable only) or the highest-privilege `cognito:groups` entry. Unknown roles degrade to viewer.
-- **Demo auth:** the `X-Demo-Role` header is for local development. The app refuses to start with it when `WG_ENV=aws` unless `WG_ALLOW_DEMO_AUTH_IN_AWS=true` is set explicitly, and wildcard CORS is refused in AWS.
-- **IAM:** each function gets only the actions it uses on its own resources (no wildcards). S3 denies non-TLS access, and SNS uses KMS.
-- **Frontend:** no credentials of any kind. Only `NEXT_PUBLIC_API_URL` and the map style URL are public configuration.
+- **Authentication:** the app owns its accounts. Passwords are hashed with scrypt (salted, memory-hard). TOTP two-step verification is required for admins and coordinators, and one-time recovery codes are issued. Sessions are server-side, revocable, and kept in an httpOnly cookie on the web server. Repeated failed sign-ins lock the account, and sign-in is rate-limited.
+- **Private API:** only the Next.js server talks to the API, and it adds `X-Internal-Key`. Without that key the API answers 404. Every `/v1` data route also needs a session.
+- **Roles (RBAC):** viewer, field volunteer, coordinator and admin, checked on the server for every action. The agents act with the coordinator's permissions but have no tool that writes data.
+- **IAM (template):** each function gets only the actions it uses, on its own resources. Bedrock access covers one model ARN. The API may invoke only the worker function.
+- **Frontend:** holds no credentials or keys, and the browser never sees the API's address.
 
 See [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
 

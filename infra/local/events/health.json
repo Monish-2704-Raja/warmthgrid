@@ -1,0 +1,3 @@
+{"version": "2.0", "routeKey": "GET /health", "rawPath": "/health", "rawQueryString": "",
+ "headers": {"host": "localhost"}, "requestContext": {"http": {"method": "GET", "path": "/health", "sourceIp": "127.0.0.1"},
+ "requestId": "local-health", "stage": "$default"}, "isBase64Encoded": false}
