@@ -80,7 +80,7 @@ def stock(client):
 
 def test_complete_workflow(client):
     # 1 load sample data
-    client.post("/v1/admin/reset", headers=COORD)
+    client.post("/v1/admin/reset", headers={"X-Demo-Role": "admin"})
     client.put("/v1/scenario", json={"scenario_id": "B"}, headers=COORD)
     # 2 weather
     w = data(client.get("/v1/weather"))

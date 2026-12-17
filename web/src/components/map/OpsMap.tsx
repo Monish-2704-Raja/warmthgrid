@@ -4,10 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import type { GeoJSONSource, Map as MLMap } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { C, tierColor } from "@/lib/format";
+import { tint, useTheme } from "@/lib/theme";
 import type { Assessment, Line } from "@/lib/types";
 
-// CARTO dark basemap on OpenStreetMap data (attribution rendered by MapLibre).
-const STYLE = process.env.NEXT_PUBLIC_MAP_STYLE ?? "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
+// CARTO basemaps on OpenStreetMap data (attribution rendered by MapLibre); one per theme.
+const STYLES = {
+  dark: process.env.NEXT_PUBLIC_MAP_STYLE ?? "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
+  light: process.env.NEXT_PUBLIC_MAP_STYLE_LIGHT ?? "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+};
 const DELHI: [number, number] = [77.225, 28.625];
 
 function toGeo(items: Assessment[], selected?: string | null) {
@@ -48,6 +52,7 @@ export function OpsMap({ items, lines = [], selected, onSelect, height = 420 }: 
   const [failed, setFailed] = useState<string | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const theme = useTheme();
 
   useEffect(() => {
     let cancelled = false;
@@ -56,7 +61,8 @@ export function OpsMap({ items, lines = [], selected, onSelect, height = 420 }: 
       ml.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
       if (cancelled || !ref.current) return;
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const m = new ml.Map({ container: ref.current, style: STYLE, center: DELHI, zoom: 10.6, attributionControl: { compact: true },
+      setLoaded(false);
+      const m = new ml.Map({ container: ref.current, style: STYLES[theme], center: DELHI, zoom: 10.6, attributionControl: { compact: true },
         fadeDuration: reduce ? 0 : 200, cooperativeGestures: false });
       map.current = m;
       m.addControl(new ml.NavigationControl({ showCompass: false }), "top-right");
@@ -64,18 +70,19 @@ export function OpsMap({ items, lines = [], selected, onSelect, height = 420 }: 
         if (!m.isStyleLoaded()) setFailed(`Basemap unavailable (${e.error?.message ?? "network"}). Locations remain listed alongside.`);
       });
       m.on("load", () => {
+        const P = <T,>(v: T) => tint(v, theme);
         m.addSource("routes", { type: "geojson", data: toLines([], []) });
         m.addLayer({ id: "routes", type: "line", source: "routes", layout: { "line-cap": "round" },
-          paint: { "line-color": C.emerald, "line-width": ["get", "w"], "line-opacity": 0.55, "line-dasharray": [2, 1.5] } });
+          paint: { "line-color": P(C.emerald), "line-width": ["get", "w"], "line-opacity": 0.55, "line-dasharray": [2, 1.5] } });
         m.addSource("sites", { type: "geojson", data: toGeo([]) });
         m.addLayer({ id: "sites-halo", type: "circle", source: "sites", filter: ["==", ["get", "selected"], 1],
-          paint: { "circle-radius": ["+", ["get", "radius"], 6], "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": C.fg, "circle-stroke-width": 1.5 } });
+          paint: { "circle-radius": ["+", ["get", "radius"], 6], "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": P(C.fg), "circle-stroke-width": 1.5 } });
         m.addLayer({ id: "sites", type: "circle", source: "sites",
           paint: { "circle-radius": ["get", "radius"], "circle-color": ["get", "color"], "circle-opacity": 0.85,
-            "circle-stroke-color": C.ink, "circle-stroke-width": 2 } });
+            "circle-stroke-color": P(C.ink), "circle-stroke-width": 2 } });
         m.addLayer({ id: "labels", type: "symbol", source: "sites", minzoom: 11.2,
           layout: { "text-field": ["get", "name"], "text-size": 11, "text-offset": [0, 1.4], "text-anchor": "top", "text-font": ["Open Sans Regular"] },
-          paint: { "text-color": C.muted, "text-halo-color": C.ink, "text-halo-width": 1.2 } });
+          paint: { "text-color": P(C.muted), "text-halo-color": P(C.ink), "text-halo-width": 1.2 } });
         m.on("click", "sites", (e) => {
           const id = e.features?.[0]?.properties?.id as string | undefined;
           if (id) onSelectRef.current?.(id);
@@ -90,13 +97,13 @@ export function OpsMap({ items, lines = [], selected, onSelect, height = 420 }: 
       map.current?.remove();
       map.current = null;
     };
-  }, []);
+  }, [theme]);
 
   useEffect(() => {
     if (!loaded || !map.current) return;
-    (map.current.getSource("sites") as GeoJSONSource).setData(toGeo(items, selected));
+    (map.current.getSource("sites") as GeoJSONSource).setData(tint(toGeo(items, selected), theme));
     (map.current.getSource("routes") as GeoJSONSource).setData(toLines(items, lines));
-  }, [loaded, items, lines, selected]);
+  }, [loaded, items, lines, selected, theme]);
 
   useEffect(() => {
     if (!loaded || !map.current || !selected) return;

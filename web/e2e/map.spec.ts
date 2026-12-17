@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { resetDemo } from "./helpers";
+import { resetDemo, signIn } from "./helpers";
 
-test.beforeAll(async ({ request }) => resetDemo(request));
+test.beforeAll(async () => resetDemo());
+test.beforeEach(async ({ page }) => signIn(page, "coordinator"));
 
 test("map renders a canvas and list selection opens the site detail", async ({ page }) => {
   await page.goto("/map");

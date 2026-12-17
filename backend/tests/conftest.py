@@ -1,5 +1,7 @@
 import os
 
+os.environ["WG_ENV_FILE"] = ""  # never read a developer's local .env during tests
+
 os.environ.setdefault("WG_WEATHER_OFFLINE", "true")
 os.environ.setdefault("WG_AGENT_MODE", "deterministic")
 os.environ.setdefault("WG_ENV", "test")
@@ -20,7 +22,7 @@ VIEWER = {"X-Demo-Role": "viewer"}
 
 @pytest.fixture
 def settings():
-    return Settings(weather_offline=True, agent_mode="deterministic", env="test")
+    return Settings(weather_offline=True, agent_mode="deterministic", env="test", auth_mode="demo")
 
 
 @pytest.fixture

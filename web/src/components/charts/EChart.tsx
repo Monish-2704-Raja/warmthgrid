@@ -5,6 +5,7 @@ import type { EChartsCoreOption, ECharts } from "echarts/core";
 import { useReducedMotion } from "motion/react";
 import { C } from "@/lib/format";
 import { cx } from "@/components/ui/primitives";
+import { tint, useTheme } from "@/lib/theme";
 
 // Tree-shaken ECharts, loaded once on the client.
 let loader: Promise<typeof import("echarts/core")> | null = null;
@@ -42,6 +43,7 @@ export function EChart({ option, height = 260, label, className }: { option: ECh
   const chart = useRef<ECharts | null>(null);
   const [ready, setReady] = useState(false);
   const reduce = useReducedMotion();
+  const theme = useTheme();
 
   useEffect(() => {
     let disposed = false;
@@ -64,11 +66,11 @@ export function EChart({ option, height = 260, label, className }: { option: ECh
   useEffect(() => {
     if (!ready || !chart.current) return;
     chart.current.setOption(
-      { animation: !reduce, animationDuration: 500, animationDurationUpdate: 400, aria: { enabled: true, label: { description: label } },
-        textStyle: { fontFamily: "var(--font-geist-sans)" }, ...option },
+      tint({ animation: !reduce, animationDuration: 500, animationDurationUpdate: 400, aria: { enabled: true, label: { description: label } },
+        textStyle: { fontFamily: "var(--font-geist-sans)" }, ...option }, theme),
       { notMerge: true, lazyUpdate: true },
     );
-  }, [ready, option, reduce, label]);
+  }, [ready, option, reduce, label, theme]);
 
   return (
     <div className={cx("relative", className)} style={{ height }}>

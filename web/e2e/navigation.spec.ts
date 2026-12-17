@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { asRole, resetDemo } from "./helpers";
+import { resetDemo, signIn } from "./helpers";
 
 const PAGES = [
   ["Overview", "/", "Tonight in Delhi"],
@@ -9,14 +9,15 @@ const PAGES = [
   ["Allocation optimiser", "/optimiser", "Allocation optimiser"],
   ["Impact analysis", "/impact", "Impact analysis"],
   ["Dispatch", "/dispatch", "Dispatch"],
+  ["Messages", "/messages", "Messages"],
   ["Data quality", "/data-quality", "Data quality"],
   ["Settings", "/settings", "Settings"],
 ] as const;
 
-test.beforeAll(async ({ request }) => resetDemo(request));
+test.beforeAll(async () => resetDemo());
+test.beforeEach(async ({ page }) => signIn(page, "coordinator"));
 
-test("sidebar reaches all nine pages without console errors", async ({ page }) => {
-  await asRole(page, "coordinator");
+test("sidebar reaches every section without console errors", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
@@ -38,6 +39,7 @@ test("simulated data is labelled and a weather status is shown", async ({ page }
 
 test("keyboard users can skip to content", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: /skip to/i })).toBeFocused();
 });

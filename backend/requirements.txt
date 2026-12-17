@@ -1,6 +1,7 @@
 # Runtime (Lambda + local) — pinned to versions verified by the test suite
 fastapi==0.168.1
-pydantic>=2.14,<3
+pydantic[email]>=2.14,<3
+email-validator==2.4.0
 pydantic-settings==2.16.4
 scipy==1.18.1
 numpy==2.5.5

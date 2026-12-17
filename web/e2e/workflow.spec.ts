@@ -5,17 +5,17 @@
  * 10 inventory changed by exactly the confirmed quantity (and only then).
  */
 import { expect, test } from "@playwright/test";
-import { apiGet, asRole, resetDemo } from "./helpers";
+import { apiGet, resetDemo, signIn } from "./helpers";
 
 type Loc = { id: string; stock: number };
 type Plan = { id: string; status: string; lines: { id: string; source_id: string; destination_id: string; quantity: number; status: string }[] };
 
 test.describe.configure({ mode: "serial" });
 
-test("coordinator plans, approves, dispatches and confirms tonight's relief", async ({ page, request }) => {
+test("coordinator plans, approves, dispatches and confirms tonight's relief", async ({ page }) => {
   // 1. Load sample data.
-  await resetDemo(request);
-  await asRole(page, "coordinator");
+  await resetDemo();
+  await signIn(page, "coordinator");
 
   // 2. Retrieve weather.
   await page.goto("/weather");
@@ -35,7 +35,7 @@ test("coordinator plans, approves, dispatches and confirms tonight's relief", as
 
   // 4. Shortages are calculated and listed.
   await expect(page.getByText("Priority ranking")).toBeVisible();
-  const overview = await apiGet<{ shortage_locations: number }>(request, "/v1/overview");
+  const overview = await apiGet<{ shortage_locations: number }>(page, "/v1/overview");
   expect(overview.shortage_locations).toBeGreaterThan(0);
 
   // 5. Execute optimisation.
@@ -57,17 +57,17 @@ test("coordinator plans, approves, dispatches and confirms tonight's relief", as
   await expect(page.getByText("WarmthGrid").first()).toBeVisible();
 
   // Stock before anything is delivered.
-  const plans = await apiGet<Plan[]>(request, "/v1/dispatches");
+  const plans = await apiGet<Plan[]>(page, "/v1/dispatches");
   const plan = plans[0];
   const line = plan.lines[0];
-  const before = await apiGet<Loc[]>(request, "/v1/locations");
+  const before = await apiGet<Loc[]>(page, "/v1/locations");
   const stock = (id: string, locs: Loc[]) => locs.find((l) => l.id === id)!.stock;
 
   // 8. Approve. Approval alone must not move stock.
   await page.goto("/dispatch");
   await page.getByRole("button", { name: "Approve plan" }).click();
   await expect(page.getByRole("button", { name: "Issue dispatch instructions" })).toBeVisible();
-  expect(stock(line.source_id, await apiGet<Loc[]>(request, "/v1/locations"))).toBe(stock(line.source_id, before));
+  expect(stock(line.source_id, await apiGet<Loc[]>(page, "/v1/locations"))).toBe(stock(line.source_id, before));
 
   // 9. Issue instructions and confirm one delivery.
   await page.getByRole("button", { name: "Issue dispatch instructions" }).click();
@@ -75,19 +75,19 @@ test("coordinator plans, approves, dispatches and confirms tonight's relief", as
   await expect(page.getByText(/Delivered \d+ at/).first()).toBeVisible();
 
   // 10. Inventory moved by exactly the delivered quantity.
-  const after = await apiGet<Loc[]>(request, "/v1/locations");
+  const after = await apiGet<Loc[]>(page, "/v1/locations");
   expect(stock(line.source_id, after)).toBe(stock(line.source_id, before) - line.quantity);
   expect(stock(line.destination_id, after)).toBe(stock(line.destination_id, before) + line.quantity);
 
   // Audit history records the human decisions.
   await expect(page.getByText("Audit history")).toBeVisible();
-  const audit = await apiGet<{ action: string }[]>(request, "/v1/audit-events");
+  const audit = await apiGet<{ action: string }[]>(page, "/v1/audit-events");
   const actions = audit.map((a) => a.action).join(" ");
   for (const a of ["dispatch.proposed", "dispatch.approved", "dispatch.dispatched", "delivery.confirmed", "observation.submitted"]) expect(actions).toMatch(new RegExp(a, "i"));
 });
 
 test("viewers cannot approve or run the optimiser", async ({ page }) => {
-  await asRole(page, "viewer");
+  await signIn(page, "viewer");
   await page.goto("/optimiser");
   await expect(page.getByRole("button", { name: /Run optimiser|Re-run optimiser/ })).toBeDisabled();
 });

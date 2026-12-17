@@ -3,17 +3,22 @@
 standard AWS credential chain (Lambda execution role in the cloud)."""
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="WG_", env_file=".env", extra="ignore")
+    # WG_ENV_FILE="" disables the .env file (the test suite does this).
+    model_config = SettingsConfigDict(env_prefix="WG_", env_file=os.environ.get("WG_ENV_FILE", ".env") or None,
+                                      extra="ignore", populate_by_name=True)
 
-    env: Literal["local", "test", "aws"] = "local"
+    # local: developer machine. test: automated tests. aws: Lambda deployment.
+    # server: self-hosted production (Docker on a VM). aws and server get the same strict rules.
+    env: Literal["local", "test", "aws", "server"] = "local"
     # storage: "memory" (local, optional JSON persistence) or "dynamodb"
     storage: Literal["memory", "dynamodb"] = "memory"
     state_file: str | None = None  # e.g. ".data/state.json" for local persistence
@@ -22,13 +27,33 @@ class Settings(BaseSettings):
     alert_topic_arn: str | None = None
     aws_region: str = "ap-south-1"
 
-    # auth: "demo" trusts the X-Demo-Role header (local only);
-    # "jwt" reads role claims injected by the API Gateway Cognito/JWT authorizer.
-    auth_mode: Literal["demo", "jwt"] = "demo"
-    # Header-based demo roles are refused in AWS unless explicitly allowed
-    # (a private hackathon demo stack with EnableAuth=false).
-    allow_demo_auth_in_aws: bool = False
-    cors_origins: str = "http://localhost:3000"
+    # auth
+    #   session: accounts, passwords, two-step verification and server-side sessions (production).
+    #   demo:    trusts an X-Demo-Role header; only for automated tests (WG_ENV=test).
+    auth_mode: Literal["session", "demo"] = "session"
+    # Shared secret the web server sends as X-Internal-Key. When set, the API answers
+    # nothing (404) without it, so only the web tier can reach it. Required in AWS.
+    internal_api_key: SecretStr | None = None
+    # AWS: read the key (and the first admin's one-time password) from Secrets Manager at
+    # cold start instead of plain Lambda environment variables.
+    internal_api_key_secret_arn: str | None = None
+    bootstrap_admin_secret_arn: str | None = None
+    auth_state_file: str | None = None  # local JSON persistence for accounts and sessions
+    message_state_file: str | None = None  # local JSON persistence for team messages
+    session_idle_minutes: int = Field(default=30, ge=5, le=24 * 60)
+    session_absolute_hours: int = Field(default=12, ge=1, le=24 * 30)
+    lockout_threshold: int = Field(default=5, ge=3, le=20)
+    lockout_minutes: int = Field(default=15, ge=1, le=24 * 60)
+    login_rate_limit: int = Field(default=20, ge=5)   # attempts per client per window
+    login_rate_window_s: int = Field(default=900, ge=60)
+    mfa_required_roles_csv: str = Field(default="admin,coordinator", alias="WG_MFA_REQUIRED_ROLES")
+    # First deployment: initial administrator (must change password + enrol 2-step on first sign-in).
+    bootstrap_admin_email: str | None = None
+    bootstrap_admin_password: SecretStr | None = None
+    # Local development only: create one account per role (refused in AWS).
+    seed_demo_users: bool = False
+    demo_user_password: SecretStr | None = None
+    cors_origins: str = ""
 
     # weather
     weather_lat: float = 28.6139
@@ -46,14 +71,40 @@ class Settings(BaseSettings):
     allow_reset: bool = True  # demo reset endpoint; disable for real operations
     log_level: str = "INFO"
 
+    @property
+    def production(self) -> bool:
+        return self.env in ("aws", "server")
+
+    @property
+    def mfa_required_roles(self) -> set[str]:
+        return {r.strip() for r in self.mfa_required_roles_csv.split(",") if r.strip()}
+
     @model_validator(mode="after")
     def _safe_auth(self) -> "Settings":
-        if self.env == "aws" and self.auth_mode == "demo" and not self.allow_demo_auth_in_aws:
-            raise ValueError("WG_AUTH_MODE=demo trusts client-supplied role headers; use jwt in AWS "
-                             "or set WG_ALLOW_DEMO_AUTH_IN_AWS=true for a private demo stack")
-        if "*" in self.cors_origins and self.env == "aws":
-            raise ValueError("wildcard CORS origin is not allowed in AWS")
+        if self.auth_mode == "demo" and self.env != "test":
+            raise ValueError("WG_AUTH_MODE=demo trusts client-supplied role headers and is only allowed in tests")
+        if self.internal_api_key is None and self.internal_api_key_secret_arn:
+            self.internal_api_key = SecretStr(_read_secret(self.internal_api_key_secret_arn, self.aws_region))
+        if self.bootstrap_admin_password is None and self.bootstrap_admin_secret_arn and self.bootstrap_admin_email:
+            self.bootstrap_admin_password = SecretStr(_read_secret(self.bootstrap_admin_secret_arn, self.aws_region))
+        if self.production:
+            key = self.internal_api_key.get_secret_value() if self.internal_api_key else ""
+            if len(key) < 32:
+                raise ValueError("WG_INTERNAL_API_KEY (32+ characters) is required in production")
+            if self.seed_demo_users:
+                raise ValueError("WG_SEED_DEMO_USERS is for local development only")
+            if "*" in self.cors_origins:
+                raise ValueError("wildcard CORS origin is not allowed in production")
+        if self.seed_demo_users and not self.demo_user_password:
+            raise ValueError("WG_SEED_DEMO_USERS needs WG_DEMO_USER_PASSWORD")
         return self
+
+
+def _read_secret(arn: str, region: str) -> str:
+    import boto3  # only needed in AWS
+
+    value = boto3.client("secretsmanager", region_name=region).get_secret_value(SecretId=arn)["SecretString"]
+    return value.strip()
 
 
 @lru_cache

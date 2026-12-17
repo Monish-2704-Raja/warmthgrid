@@ -1,9 +1,12 @@
 @import "tailwindcss";
 
-/* WarmthGrid design tokens — night-operations palette.
-   Semantic names only; components never use raw hex. */
+/* WarmthGrid design tokens. Semantic names only; components never use raw hex.
+   Dark (default) is the night-operations palette on pure black; [data-theme="light"]
+   remaps every token. All text tokens meet WCAG AA (4.5:1) on every surface. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme {
-  --color-ink: #0f1316;          /* app background: deep charcoal */
+  --color-ink: #000000;          /* app background: pure black */
   --color-graphite: #161b1f;     /* primary surface */
   --color-graphite-2: #1c2227;   /* raised surface / hover */
   --color-line: #262e34;         /* hairlines */
@@ -19,6 +22,7 @@
   --color-red: #ec5a5f;
   --color-red-wash: #2e1617;
   --color-sky: #7fb5e0;          /* temperature line / informational */
+  --color-on-accent: #000000;    /* text on emerald / red fills */
 
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
 
@@ -32,10 +36,34 @@
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
 }
 
+[data-theme="light"] {
+  --color-ink: #f4f6f7;
+  --color-graphite: #ffffff;
+  --color-graphite-2: #eef1f3;
+  --color-line: #e2e6e9;
+  --color-line-strong: #c8d0d6;
+  --color-fg: #0f1519;
+  --color-fg-muted: #4a5863;
+  --color-fg-faint: #5b6974;
+  --color-emerald: #0b7a52;
+  --color-emerald-strong: #08663f;
+  --color-emerald-wash: #e2f4eb;
+  --color-amber: #9a5800;
+  --color-amber-wash: #fcefdb;
+  --color-red: #bd3238;
+  --color-red-wash: #fbe6e6;
+  --color-sky: #2a69a0;
+  --color-on-accent: #ffffff;
+  color-scheme: light;
+}
+
 @layer base {
   html {
     color-scheme: dark;
     background: var(--color-ink);
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
   }
   body {
     @apply bg-ink text-fg font-sans antialiased;
@@ -66,11 +94,11 @@
 .maplibregl-ctrl-group button + button {
   border-top-color: var(--color-line) !important;
 }
-.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+[data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
   filter: invert(0.85);
 }
 .maplibregl-ctrl-attrib {
-  background: rgba(15, 19, 22, 0.75) !important;
+  background: color-mix(in srgb, var(--color-ink) 75%, transparent) !important;
   color: var(--color-fg-muted) !important;
   font-size: 10px;
 }
@@ -99,4 +127,9 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+@keyframes wg-load {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
 }

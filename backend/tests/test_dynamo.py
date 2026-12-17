@@ -63,3 +63,29 @@ def test_idempotency_record_once(ddb):
     assert ddb.put_idempotent("k", {"fingerprint": "a", "result": 1})
     assert not ddb.put_idempotent("k", {"fingerprint": "b", "result": 2})
     assert ddb.get_idempotent("k")["fingerprint"] == "a"
+
+
+def test_auth_store_roundtrip(ddb):
+    from datetime import datetime, timedelta, timezone
+
+    from app.domain.auth_models import SessionRecord, UserRecord
+    from app.domain.models import Role
+    from app.services.auth_store import DynamoAuthStore
+
+    st = DynamoAuthStore("wg", "ap-south-1", client=ddb.ddb)
+    now = datetime.now(timezone.utc)
+    u = UserRecord(id="USR-1", email="a@example.org", name="A", role=Role.ADMIN, password_hash="x",
+                   password_changed_at=now, created_at=now)
+    st.create_user(u)
+    with pytest.raises(ConflictError):  # email uniqueness enforced by the guard item
+        st.create_user(u.model_copy(update={"id": "USR-2"}))
+    assert st.get_user_by_email("A@example.org").id == "USR-1"
+    st.update_user(u.model_copy(update={"name": "B"}), 1)
+    with pytest.raises(ConflictError):
+        st.update_user(u.model_copy(update={"name": "C"}), 1)  # stale version
+    st.put_session(SessionRecord(token_hash="h1", user_id="USR-1", created_at=now, last_seen_at=now,
+                                 expires_at=now + timedelta(hours=1)))
+    assert [s.token_hash for s in st.list_sessions("USR-1")] == ["h1"]
+    assert st.delete_user_sessions("USR-1") == 1 and st.get_session("h1") is None
+    ddb.reset([], [])                       # operational reset never touches accounts
+    assert st.get_user("USR-1").name == "B"

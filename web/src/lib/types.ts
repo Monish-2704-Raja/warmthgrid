@@ -8,7 +8,7 @@ export type Role = "viewer" | "field_volunteer" | "coordinator" | "admin";
 export interface Envelope<T> {
   data: T;
   error: { code: string; message: string; details?: { field: string; message: string }[] } | null;
-  meta: { requestId: string; timestamp: string; pagination?: { limit: number; offset: number; total: number; hasNext: boolean } };
+  meta: { requestId: string; timestamp: string; pagination?: { limit: number; offset: number; total: number; hasNext: boolean }; next_before?: string | null; unread_total?: number };
 }
 
 export interface ValueP {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { OpsMap } from "@/components/map/OpsMap";
 import { SiteDetail } from "@/components/ops";
 import { Badge, ErrorState, Loading, PageHeader, Panel, cx } from "@/components/ui/primitives";
@@ -19,6 +19,11 @@ export default function MapPage() {
   const [filter, setFilter] = useState<"all" | Kind>("all");
   const [routes, setRoutes] = useState(true);
   const [sel, setSel] = useState<string | null>(null);
+  // deep link from messages: /map?location=T1
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("location");
+    if (id && /^[A-Za-z0-9_-]{1,64}$/.test(id)) setSel(id);
+  }, []);
 
   const items = useMemo(() => (data?.items ?? []).filter((a) => filter === "all" || a.kind === filter), [data, filter]);
   const sorted = useMemo(() => [...items].sort((a, b) => (b.priority_score ?? -1) - (a.priority_score ?? -1)), [items]);

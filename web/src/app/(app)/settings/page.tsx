@@ -1,10 +1,11 @@
 "use client";
 
-import { RotateCcw } from "lucide-react";
+import { Monitor, Moon, RotateCcw, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge, Button, ErrorState, InlineError, Loading, PageHeader, Panel, cx } from "@/components/ui/primitives";
-import { api, setRole, useMutation, useResource, useRole } from "@/lib/api";
-import type { OpSettings, Role, Scenario, Severity } from "@/lib/types";
+import { api, useMutation, useResource, useRole } from "@/lib/api";
+import { setPref, useThemePref, type ThemePref } from "@/lib/theme";
+import type { OpSettings, Scenario, Severity } from "@/lib/types";
 
 const SEV: Severity[] = ["NORMAL", "COLD", "SEVERE"];
 
@@ -43,11 +44,28 @@ function Scenarios({ canEdit }: { canEdit: boolean }) {
   );
 }
 
+const THEMES: { id: ThemePref; label: string; icon: typeof Sun }[] = [
+  { id: "dark", label: "Dark", icon: Moon }, { id: "light", label: "Light", icon: Sun }, { id: "system", label: "Match system", icon: Monitor },
+];
+
+function Appearance() {
+  const pref = useThemePref();
+  return (
+    <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-2">
+      {THEMES.map(({ id, label, icon: Icon }) => (
+        <button key={id} role="radio" aria-checked={pref === id} onClick={() => setPref(id)}
+          className={cx("flex h-10 items-center justify-center gap-2 rounded-md border text-sm transition-colors", pref === id ? "border-emerald/50 bg-emerald-wash text-fg" : "border-line text-fg-muted hover:border-line-strong hover:bg-graphite-2 hover:text-fg")}>
+          <Icon aria-hidden className="size-4" />{label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const role = useRole();
   const canEdit = role === "coordinator" || role === "admin";
   const { data, error, reload } = useResource<OpSettings>("/v1/settings");
-  const health = useResource<{ status: string; storage: string; auth_mode: string; env: string }>("/health");
   const [s, setS] = useState<OpSettings | null>(null);
   const [saved, setSaved] = useState(false);
   useEffect(() => { if (data) setS(data); }, [data]);
@@ -69,29 +87,19 @@ export default function SettingsPage() {
           <Scenarios canEdit={canEdit} />
         </Panel>
 
-        <Panel title="Access" description="Demo sign-in for the pilot. In AWS the role comes from the Cognito token.">
-          <div role="radiogroup" aria-label="Role" className="grid gap-2 sm:grid-cols-3">
-            {(["coordinator", "field_volunteer", "viewer"] as Role[]).map((r) => (
-              <button key={r} role="radio" aria-checked={role === r} onClick={() => setRole(r)}
-                className={cx("rounded-md border px-3 py-2 text-left text-sm", role === r ? "border-emerald/50 bg-emerald-wash" : "border-line hover:bg-graphite-2")}>
-                {r === "field_volunteer" ? "Field volunteer" : r[0].toUpperCase() + r.slice(1)}
-              </button>
-            ))}
-          </div>
-          {health.data && (
-            <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-line pt-4 text-sm">
-              <div><dt className="text-xs text-fg-muted">API</dt><dd className={health.data.status === "ok" ? "text-emerald-strong" : "text-red"}>{health.data.status}</dd></div>
-              <div><dt className="text-xs text-fg-muted">Storage</dt><dd>{health.data.storage === "dynamodb" ? "DynamoDB" : "Local memory"}</dd></div>
-              <div><dt className="text-xs text-fg-muted">Auth mode</dt><dd>{health.data.auth_mode === "jwt" ? "Cognito JWT" : "Demo header"}</dd></div>
-            </dl>
-          )}
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
-            <Button variant="danger" onClick={() => { if (confirm("Restore the simulated pilot dataset? Plans, runs and reports from this session will be cleared.")) reset.run(); }} pending={reset.pending} disabled={!canEdit}>
-              <RotateCcw aria-hidden className="size-4" />Restore demo data
-            </Button>
-            {reset.error ? <InlineError error={reset.error} /> : <span className="text-xs text-fg-muted">Clears plans and reports, then reloads the simulated dataset.</span>}
-          </div>
-        </Panel>
+        <div className="space-y-4">
+          <Panel title="Appearance" description="Applies to this browser only.">
+            <Appearance />
+          </Panel>
+          <Panel title="Pilot dataset" description="Restores the simulated Delhi pilot locations and stock. Accounts, messages and the audit history are kept.">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="danger" onClick={() => { if (confirm("Restore the simulated pilot dataset? Optimisation runs, dispatch plans and field reports will be cleared. Accounts, messages and the audit history are kept.")) reset.run(); }} pending={reset.pending} disabled={role !== "admin"}>
+                <RotateCcw aria-hidden className="size-4" />Restore pilot data
+              </Button>
+              {reset.error ? <InlineError error={reset.error} /> : <span className="text-xs text-fg-muted">{role === "admin" ? "Recorded in the audit log." : "Administrators only."}</span>}
+            </div>
+          </Panel>
+        </div>
       </div>
 
       <Panel className="mt-4" title="Planning assumptions" description="Prototype values. Change them to match your organisation's field experience.">

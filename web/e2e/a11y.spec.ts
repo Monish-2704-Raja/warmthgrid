@@ -1,10 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { signIn } from "./helpers";
 
-const PATHS = ["/", "/weather", "/map", "/gaps", "/optimiser", "/impact", "/dispatch", "/data-quality", "/settings"];
+const PATHS = ["/", "/weather", "/map", "/gaps", "/optimiser", "/impact", "/dispatch", "/data-quality", "/messages", "/account", "/settings"];
 
 for (const path of PATHS) {
   test(`WCAG 2.1 AA (axe): ${path}`, async ({ page }) => {
+    await signIn(page, "coordinator");
     await page.goto(path);
     await page.waitForLoadState("networkidle");
     const { violations } = await new AxeBuilder({ page })
@@ -15,3 +17,9 @@ for (const path of PATHS) {
     expect(summary).toEqual([]);
   });
 }
+
+test("WCAG 2.1 AA (axe): /login", async ({ page }) => {
+  await page.goto("/login");
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+});

@@ -31,8 +31,13 @@ class ValidationFailed(Exception):
 
 
 class Principal:
-    def __init__(self, user_id: str, role: Role):
+    """The caller. ``user_id`` is what the audit log records (the account email
+    in session mode). ``account``/``session_hash`` are set for signed-in users."""
+
+    def __init__(self, user_id: str, role: Role, account=None, session_hash: str | None = None,
+                 restriction: str | None = None):
         self.user_id, self.role = user_id, role
+        self.account, self.session_hash, self.restriction = account, session_hash, restriction
 
     def require(self, *roles: Role) -> None:
         if self.role not in roles and self.role != Role.ADMIN:
@@ -54,12 +59,18 @@ ACTIVE_PLAN_STATES = {DispatchStatus.PROPOSED, DispatchStatus.APPROVED, Dispatch
 class Platform:
     def __init__(self, repo: Repository, weather: WeatherService):
         self.repo, self.weather = repo, weather
+        self.listeners: list = []   # called with each AuditEvent (e.g. messaging system posts)
 
     # ------------------------------------------------------------------ audit
     def audit(self, p: Principal, action: str, entity: str, entity_id: str, **detail) -> None:
         ev = AuditEvent(id=_id("EVT"), at=_now(), actor=p.user_id, role=p.role.value, action=action,
                         entity=entity, entity_id=entity_id, detail=detail)
         self.repo.add_audit(ev)
+        for fn in self.listeners:
+            try:
+                fn(ev, p)
+            except Exception:  # noqa: BLE001 - a notification failure must never fail the action
+                log.exception("audit listener failed", extra={"action": action})
         log.info("audit", extra={"action": action, "entity": entity, "entity_id": entity_id, "actor": p.user_id})
 
     # ------------------------------------------------------------------ idempotency
@@ -357,7 +368,7 @@ class Platform:
 
     # ------------------------------------------------------------------ admin
     def reset_demo(self, p: Principal) -> None:
-        p.require(Role.COORDINATOR)
+        p.require(Role.ADMIN)
         locs, obs = build_seed()
         self.repo.reset(locs, obs)
         self.audit(p, "demo.reset", "system", "seed")

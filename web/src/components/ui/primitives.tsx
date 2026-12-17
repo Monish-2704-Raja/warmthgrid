@@ -89,7 +89,7 @@ export function SimulatedNote({ children }: { children?: ReactNode }) {
 // ----------------------------------------------------------------- buttons
 type BtnVariant = "primary" | "secondary" | "ghost" | "danger";
 const btnCls: Record<BtnVariant, string> = {
-  primary: "bg-emerald text-ink hover:bg-emerald-strong disabled:bg-emerald/40",
+  primary: "bg-emerald text-on-accent hover:bg-emerald-strong disabled:bg-emerald/40",
   secondary: "bg-graphite-2 text-fg ring-1 ring-inset ring-line-strong hover:bg-line disabled:text-fg-faint",
   ghost: "text-fg-muted hover:bg-graphite-2 hover:text-fg disabled:text-fg-faint",
   danger: "bg-red-wash text-red ring-1 ring-inset ring-red/30 hover:bg-red/20 disabled:opacity-50",

@@ -1,18 +1,19 @@
 "use client";
 
-import { Bell, ChevronDown, CircleUser, Thermometer } from "lucide-react";
+import { Bell, ChevronDown, LogOut, MessageSquare, ShieldCheck, Thermometer, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, setRole, useMutation, useResource, useRole } from "@/lib/api";
-import { ago, severityTone } from "@/lib/format";
-import type { Overview, Role, Scenario } from "@/lib/types";
+import { api, useMe, useMutation, useResource, useRole } from "@/lib/api";
+import { ago, roleLabel, severityTone } from "@/lib/format";
+import type { Overview, Scenario } from "@/lib/types";
 import { Badge, cx } from "@/components/ui/primitives";
+import { signOut } from "@/components/account/ChangePassword";
+import { useUnread } from "@/components/messages/useUnread";
+import { ThemeToggle } from "./ThemeToggle";
 
-const ROLES: { id: Role; label: string; note: string }[] = [
-  { id: "coordinator", label: "Coordinator", note: "Runs plans, approves dispatches" },
-  { id: "field_volunteer", label: "Field volunteer", note: "Submits reports, confirms deliveries" },
-  { id: "viewer", label: "Viewer", note: "Read-only" },
-];
+function initials(name: string) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("");
+}
 
 function useDismiss(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null);
@@ -80,7 +81,8 @@ function ScenarioSwitch() {
 
 export function Topbar({ menuButton }: { menuButton: ReactNode }) {
   const { data: o } = useResource<Overview>("/v1/overview");
-  const role = useRole();
+  const me = useMe();
+  const unread = useUnread();
   const today = new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
   const alerts: { text: string; href: string; tone: "crit" | "warn" | "info" }[] = [];
@@ -120,7 +122,7 @@ export function Topbar({ menuButton }: { menuButton: ReactNode }) {
           <Popover label={`Notifications, ${alerts.length} active`} trigger={
             <span className="relative">
               <Bell aria-hidden className="size-4" />
-              {alerts.length > 0 && <span className="num absolute -right-2 -top-2 grid size-4 place-items-center rounded-full bg-red text-[9px] font-semibold text-ink">{alerts.length}</span>}
+              {alerts.length > 0 && <span className="num absolute -right-2 -top-2 grid size-4 place-items-center rounded-full bg-red text-[9px] font-semibold text-on-accent">{alerts.length}</span>}
             </span>
           }>
             {(close) => alerts.length ? (
@@ -136,24 +138,42 @@ export function Topbar({ menuButton }: { menuButton: ReactNode }) {
               </ul>
             ) : <p className="px-2.5 py-2 text-sm text-fg-muted">Nothing needs attention.</p>}
           </Popover>
-          <Popover label={`${ROLES.find((r) => r.id === role)?.label ?? "Viewer"}, profile and role`} trigger={<><CircleUser aria-hidden className="size-4" /><span className="hidden text-xs sm:inline">{ROLES.find((r) => r.id === role)?.label}</span></>}>
-            {(close) => (
-              <div>
-                <p className="px-2.5 pb-1.5 pt-1 text-xs text-fg-muted">Demo sign-in. Production uses Cognito roles.</p>
-                <ul role="listbox" aria-label="Role">
-                  {ROLES.map((r) => (
-                    <li key={r.id}>
-                      <button role="option" aria-selected={role === r.id} onClick={() => { setRole(r.id); close(); }}
-                        className={cx("w-full rounded-md px-2.5 py-2 text-left hover:bg-line", role === r.id && "bg-line")}>
-                        <span className="block text-sm text-fg">{r.label}</span>
-                        <span className="block text-xs text-fg-muted">{r.note}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </Popover>
+          <Link href="/messages" aria-label={`Messages${unread ? `, ${unread} unread` : ""}`} title="Messages"
+            className="relative grid size-9 place-items-center rounded-md text-fg-muted transition-colors hover:bg-graphite-2 hover:text-fg">
+            <MessageSquare aria-hidden className="size-4" />
+            {unread > 0 && <span className="num absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-emerald px-1 text-[9px] font-semibold text-on-accent">{unread > 99 ? "99+" : unread}</span>}
+          </Link>
+          <ThemeToggle />
+          {me && (
+            <Popover label={`${initials(me.user.name)} account menu, ${me.user.name}`} className="w-64" trigger={
+              <>
+                <span aria-hidden className="grid size-7 place-items-center rounded-full bg-graphite-2 text-2xs font-semibold text-fg ring-1 ring-line-strong">{initials(me.user.name)}</span>
+                <ChevronDown aria-hidden className="hidden size-3.5 sm:block" />
+              </>
+            }>
+              {(close) => (
+                <div>
+                  <div className="border-b border-line px-2.5 pb-2.5 pt-1.5">
+                    <p className="truncate text-sm font-medium text-fg">{me.user.name}</p>
+                    <p className="truncate text-xs text-fg-muted">{me.user.email}</p>
+                    <p className="mt-1.5 flex items-center gap-1.5 text-xs text-fg-muted">
+                      {roleLabel[me.user.role]}
+                      {me.user.mfa_enabled && <Badge tone="ok">2-step on</Badge>}
+                    </p>
+                  </div>
+                  <ul className="py-1">
+                    <li><Link href="/account" onClick={close} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-fg hover:bg-line"><ShieldCheck aria-hidden className="size-4 text-fg-muted" />Account and security</Link></li>
+                    {me.user.role === "admin" && <li><Link href="/users" onClick={close} className="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-fg hover:bg-line"><Users aria-hidden className="size-4 text-fg-muted" />Manage users</Link></li>}
+                  </ul>
+                  <div className="border-t border-line pt-1">
+                    <button onClick={() => { close(); signOut(); }} className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-fg hover:bg-line">
+                      <LogOut aria-hidden className="size-4 text-fg-muted" />Sign out
+                    </button>
+                  </div>
+                </div>
+              )}
+            </Popover>
+          )}
         </div>
       </div>
     </div>

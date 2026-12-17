@@ -3,35 +3,47 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Envelope, Role } from "./types";
 
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8787").replace(/\/$/, "");
+/** All requests go to this app's own server, which proxies to the private API. */
+const BASE = "/api";
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string, public details?: { field: string; message: string }[]) {
+  constructor(public status: number, public code: string, message: string, public details?: { field: string; reason?: string; message: string }[]) {
     super(message);
   }
 }
 
-// ----------------------------------------------------------------- role (demo auth)
-const ROLE_KEY = "wg.role";
-const roleListeners = new Set<() => void>();
+// ----------------------------------------------------------------- session
+export type SessionUser = {
+  id: string; email: string; name: string; role: Role; status: "active" | "disabled"; must_change_password: boolean;
+  mfa_enabled: boolean; recovery_codes_left: number; created_at: string; last_login_at: string | null; locked: boolean;
+};
+export type Me = { user: SessionUser; restriction: "password_change" | "mfa_enrollment" | null; mfa_required: boolean;
+  session: { idle_minutes: number; absolute_hours: number } };
 
-export function getRole(): Role {
-  if (typeof window === "undefined") return "coordinator";
-  return (localStorage.getItem(ROLE_KEY) as Role) || "coordinator";
+let me: Me | null = null;
+const meListeners = new Set<() => void>();
+export function setMe(next: Me | null) {
+  me = next;
+  meListeners.forEach((l) => l());
 }
-
-export function setRole(r: Role) {
-  localStorage.setItem(ROLE_KEY, r);
-  roleListeners.forEach((l) => l());
-  invalidate();
+export function useMe(): Me | null {
+  return useSyncExternalStore((cb) => (meListeners.add(cb), () => meListeners.delete(cb)), () => me, () => null);
 }
-
 export function useRole(): Role {
-  return useSyncExternalStore(
-    (cb) => (roleListeners.add(cb), () => roleListeners.delete(cb)),
-    getRole,
-    () => "coordinator" as Role,
-  );
+  return useMe()?.user.role ?? "viewer";
+}
+
+let redirecting = false;
+function onAuthFailure(err: ApiError, path: string) {
+  if (typeof window === "undefined" || redirecting || path.startsWith("/v1/auth/login") || path.startsWith("/v1/auth/mfa/verify")) return;
+  if (err.status === 401) {
+    redirecting = true;
+    const here = window.location.pathname + window.location.search;
+    window.location.assign(`/login?reason=expired&next=${encodeURIComponent(here)}`);
+  } else if (err.code === "ACTION_REQUIRED" && window.location.pathname !== "/setup") {
+    redirecting = true;
+    window.location.assign("/setup");
+  }
 }
 
 // ----------------------------------------------------------------- fetch
@@ -43,22 +55,23 @@ export async function api<T>(
   path: string,
   init: { method?: string; body?: unknown; ifMatch?: number; idempotencyKey?: string; signal?: AbortSignal } = {},
 ): Promise<{ data: T; meta: Envelope<T>["meta"] }> {
-  const headers: Record<string, string> = { "X-Demo-Role": getRole(), "X-Demo-User": `demo-${getRole()}` };
+  const headers: Record<string, string> = { "X-Requested-With": "warmthgrid", Accept: "application/json" };
   if (init.body !== undefined) headers["Content-Type"] = "application/json";
   if (init.ifMatch !== undefined) headers["If-Match"] = String(init.ifMatch);
   if (init.idempotencyKey) headers["Idempotency-Key"] = init.idempotencyKey;
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, {
+    res = await fetch(`${BASE}${path}`, {
       method: init.method ?? "GET",
       headers,
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       signal: init.signal,
       cache: "no-store",
+      credentials: "same-origin",
     });
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
-    throw new ApiError(0, "NETWORK", `Can't reach the WarmthGrid API at ${API_URL}. Start the backend and retry.`);
+    throw new ApiError(0, "NETWORK", "Can't reach WarmthGrid. Check your connection and try again.");
   }
   let body: Envelope<T> | null = null;
   try {
@@ -68,7 +81,9 @@ export async function api<T>(
   }
   if (!res.ok || !body || body.error) {
     const err = body?.error;
-    throw new ApiError(res.status, err?.code ?? "HTTP_" + res.status, err?.message ?? res.statusText, err?.details);
+    const e = new ApiError(res.status, err?.code ?? "HTTP_" + res.status, err?.message ?? "Something went wrong. Try again.", err?.details);
+    onAuthFailure(e, path);
+    throw e;
   }
   return { data: body.data, meta: body.meta };
 }

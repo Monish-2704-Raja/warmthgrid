@@ -212,7 +212,7 @@ def explain(request: Request, body: ExplanationRequest, pf: Platform = Depends(p
 
 @router.post("/admin/reset")
 def reset(request: Request, p: Principal = Depends(get_principal), pf: Platform = Depends(platform)):
-    if get_settings().env == "aws" and not get_settings().allow_reset:
-        raise ValidationFailed("demo reset is disabled in this environment")
+    if not request.app.state.settings.allow_reset:
+        raise ValidationFailed("restoring the pilot dataset is disabled in this environment")
     pf.reset_demo(p)
     return envelope(request, {"reset": True, "data": "SIMULATED pilot dataset restored"})

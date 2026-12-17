@@ -13,7 +13,7 @@ capabilities = "CAPABILITY_IAM"
 resolve_s3 = true
 resolve_image_repos = true
 confirm_changeset = true
-parameter_overrides = "Stage=dev EnableAuth=true AgentMode=auto"
+parameter_overrides = "Stage=dev AgentMode=auto AdminEmail=admin@example.org"
 
 [prod.deploy.parameters]
 stack_name = "warmthgrid-prod"
@@ -22,4 +22,4 @@ capabilities = "CAPABILITY_IAM"
 resolve_s3 = true
 resolve_image_repos = true
 confirm_changeset = true
-parameter_overrides = "Stage=prod EnableAuth=true AgentMode=auto"
+parameter_overrides = "Stage=prod AgentMode=auto AdminEmail=admin@example.org"

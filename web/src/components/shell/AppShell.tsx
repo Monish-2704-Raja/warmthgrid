@@ -8,18 +8,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { cx } from "@/components/ui/primitives";
 import { NAV } from "./nav";
 import { Topbar } from "./Topbar";
+import { Brand } from "./Brand";
 
-function Mark() {
-  // a grid of four cells, one lit — "the warm cell in the grid"
-  return (
-    <svg aria-hidden viewBox="0 0 20 20" className="size-5">
-      <rect x="1" y="1" width="8" height="8" rx="1.5" className="fill-line-strong" />
-      <rect x="11" y="1" width="8" height="8" rx="1.5" className="fill-line-strong" />
-      <rect x="1" y="11" width="8" height="8" rx="1.5" className="fill-line-strong" />
-      <rect x="11" y="11" width="8" height="8" rx="1.5" className="fill-emerald" />
-    </svg>
-  );
-}
+export { Brand };
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const path = usePathname();
@@ -49,15 +40,6 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-export function Brand() {
-  return (
-    <Link href="/" className="flex items-center gap-2 rounded-md">
-      <Mark />
-      <span className="text-[15px] font-semibold tracking-tight">WarmthGrid</span>
-    </Link>
-  );
-}
-
 export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
@@ -71,7 +53,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <MotionConfig reducedMotion="user">
-      <a href="#main" className="sr-only z-50 rounded-md bg-emerald px-3 py-2 text-ink focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
+      <a href="#main" className="sr-only z-50 rounded-md bg-emerald px-3 py-2 text-on-accent focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
         Skip to content
       </a>
       <div className="flex min-h-dvh">
@@ -80,7 +62,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           <nav aria-label="Sections"><NavList /></nav>
           <p className="mt-auto px-2.5 text-2xs leading-4 text-fg-faint">
             Delhi pilot. Operational data is simulated.
-            <br />Team Nexora, Winter Hacks 2026
           </p>
         </aside>
 

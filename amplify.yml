@@ -1,5 +1,9 @@
-# AWS Amplify Hosting build spec (monorepo: app lives in web/).
-# Set NEXT_PUBLIC_API_URL in the Amplify console to the SAM output ApiUrl.
+# AWS Amplify Hosting build spec (Next.js SSR; app lives in web/).
+# Set these as Amplify environment variables (server-side only, never NEXT_PUBLIC_):
+#   WG_API_URL           = SAM output ApiUrl
+#   WG_INTERNAL_API_KEY  = value of SAM output InternalApiKeySecretArn
+#   WG_TRUSTED_PROXY_HOPS = 1
+# Amplify exposes runtime env to SSR only through .env.production written at build time.
 version: 1
 applications:
   - appRoot: web
@@ -10,6 +14,7 @@ applications:
             - npm ci
         build:
           commands:
+            - env | grep -E '^WG_(API_URL|INTERNAL_API_KEY|TRUSTED_PROXY_HOPS)=' > .env.production
             - npm run build
       artifacts:
         baseDirectory: .next

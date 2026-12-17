@@ -72,7 +72,7 @@ function PlanDetail({ plan }: { plan: Plan }) {
               const done = s.done.includes(plan.status);
               return (
                 <li key={s.label} className={cx("flex items-center gap-2 rounded-md border px-2.5 py-2 text-xs", done ? "border-emerald/30 bg-emerald-wash text-emerald-strong" : "border-line text-fg-muted")}>
-                  <span className={cx("grid size-5 shrink-0 place-items-center rounded-full text-2xs", done ? "bg-emerald text-ink" : "bg-graphite-2")}>{done ? <Check aria-hidden className="size-3" /> : i + 1}</span>
+                  <span className={cx("grid size-5 shrink-0 place-items-center rounded-full text-2xs", done ? "bg-emerald text-on-accent" : "bg-graphite-2")}>{done ? <Check aria-hidden className="size-3" /> : i + 1}</span>
                   {s.label}<span className="sr-only">{done ? " (done)" : " (pending)"}</span>
                 </li>
               );

@@ -33,7 +33,7 @@ export const kindLabel = { shelter: "Shelter", street: "Street site", depot: "Co
 
 /** Chart colours resolved from CSS tokens (ECharts needs literal values). */
 export const C = {
-  ink: "#0f1316", graphite: "#161b1f", graphite2: "#1c2227", line: "#262e34", lineStrong: "#34404a",
+  ink: "#000000", graphite: "#161b1f", graphite2: "#1c2227", line: "#262e34", lineStrong: "#34404a",
   fg: "#e6eaed", muted: "#93a1ad", faint: "#6b7884", emerald: "#34c38f", emeraldStrong: "#5fd9aa",
   amber: "#f0a73a", red: "#ec5a5f", sky: "#7fb5e0",
   // categorical series (validated dark-surface pair: proportional, optimised)
@@ -42,3 +42,7 @@ export const C = {
 export const tierColor: Record<Tier, string> = { CRITICAL: C.red, HIGH: C.amber, MODERATE: C.sky, LOW: C.faint, "N/A": C.faint };
 // nearest-source is the grey context baseline; proportional/optimised are a validated categorical pair
 export const strategyColor = { nearest: C.faint, proportional: C.seriesBlue, optimised: C.seriesGreen } as const;
+
+export const roleLabel: Record<"admin" | "coordinator" | "field_volunteer" | "viewer", string> = {
+  admin: "Administrator", coordinator: "Coordinator", field_volunteer: "Field volunteer", viewer: "Viewer",
+};

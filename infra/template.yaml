@@ -3,22 +3,19 @@ Transform: AWS::Serverless-2016-10-31
 Description: >
   WarmthGrid — winter-relief intelligence API. HTTP API (API Gateway) → Lambda
   (container image, FastAPI + SciPy), DynamoDB single table, S3 snapshots,
-  EventBridge schedule, SNS alerts, optional Cognito JWT auth, Bedrock via Strands.
+  EventBridge schedule, SNS alerts, Bedrock via Strands. The API is private to the
+  web tier: every request must carry the internal key (from Secrets Manager); the
+  application itself handles accounts, passwords, two-step verification and sessions.
 
 Parameters:
   Stage:
     Type: String
     Default: dev
     AllowedValues: [dev, staging, prod]
-  EnableAuth:
+  AdminEmail:
     Type: String
-    Default: "true"
-    AllowedValues: ["true", "false"]
-    Description: "true = Cognito JWT authorizer (required for anything beyond a private demo)."
-  CorsOrigin:
-    Type: String
-    Default: http://localhost:3000
-    Description: Amplify app URL, e.g. https://main.d123.amplifyapp.com
+    Description: First administrator. Created on first start with a one-time password stored in Secrets Manager; they must change it and set up two-step verification at first sign-in.
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
   AgentMode:
     Type: String
     Default: auto
@@ -35,7 +32,6 @@ Parameters:
     Description: Optional coordinator e-mail for cold-night SNS alerts.
 
 Conditions:
-  AuthOn: !Equals [!Ref EnableAuth, "true"]
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
   IsProd: !Equals [!Ref Stage, prod]
 
@@ -51,9 +47,8 @@ Globals:
         WG_SNAPSHOT_BUCKET: !Ref SnapshotBucket
         WG_ALERT_TOPIC_ARN: !Ref AlertTopic
         WG_AWS_REGION: !Ref AWS::Region
-        WG_AUTH_MODE: !If [AuthOn, jwt, demo]
-        WG_ALLOW_DEMO_AUTH_IN_AWS: !If [AuthOn, "false", "true"]  # explicit opt-in for a private demo stack
-        WG_CORS_ORIGINS: !Ref CorsOrigin
+        WG_AUTH_MODE: session
+        WG_INTERNAL_API_KEY_SECRET_ARN: !Ref InternalApiKey
         WG_AGENT_MODE: !Ref AgentMode
         WG_BEDROCK_MODEL_ID: !Ref BedrockModelId
         WG_BEDROCK_REGION: !Ref BedrockRegion
@@ -122,36 +117,20 @@ Resources:
     Condition: HasAlertEmail
     Properties: { TopicArn: !Ref AlertTopic, Protocol: email, Endpoint: !Ref AlertEmail }
 
-  # ---------------------------------------------------------------- auth
-  UserPool:
-    Type: AWS::Cognito::UserPool
-    Condition: AuthOn
+  # ---------------------------------------------------------------- secrets
+  InternalApiKey:
+    Type: AWS::SecretsManager::Secret
     Properties:
-      UserPoolName: !Sub warmthgrid-${Stage}
-      AdminCreateUserConfig: { AllowAdminCreateUserOnly: true }
-      UsernameAttributes: [email]
-      AutoVerifiedAttributes: [email]
-      MfaConfiguration: OPTIONAL
-      EnabledMfas: [SOFTWARE_TOKEN_MFA]
-      Policies:
-        PasswordPolicy: { MinimumLength: 12, RequireLowercase: true, RequireUppercase: true, RequireNumbers: true, RequireSymbols: false }
-      Schema:
-        - { Name: role, AttributeDataType: String, Mutable: true }
+      Name: !Sub warmthgrid/${Stage}/internal-api-key
+      Description: Shared key the web server sends as X-Internal-Key. Without it the API answers 404.
+      GenerateSecretString: { PasswordLength: 64, ExcludePunctuation: true }
 
-  UserPoolClient:
-    Type: AWS::Cognito::UserPoolClient
-    Condition: AuthOn
+  BootstrapAdminPassword:
+    Type: AWS::SecretsManager::Secret
     Properties:
-      UserPoolId: !Ref UserPool
-      GenerateSecret: false
-      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
-      PreventUserExistenceErrors: ENABLED
-      ReadAttributes: [email, custom:role]
-      WriteAttributes: [email]  # users cannot change their own role
-
-  CoordinatorGroup: { Type: AWS::Cognito::UserPoolGroup, Condition: AuthOn, Properties: { GroupName: coordinator, UserPoolId: !Ref UserPool, Precedence: 1 } }
-  FieldGroup: { Type: AWS::Cognito::UserPoolGroup, Condition: AuthOn, Properties: { GroupName: field_volunteer, UserPoolId: !Ref UserPool, Precedence: 2 } }
-  ViewerGroup: { Type: AWS::Cognito::UserPoolGroup, Condition: AuthOn, Properties: { GroupName: viewer, UserPoolId: !Ref UserPool, Precedence: 3 } }
+      Name: !Sub warmthgrid/${Stage}/bootstrap-admin-password
+      Description: One-time password for the first administrator (forced change at first sign-in).
+      GenerateSecretString: { PasswordLength: 24, ExcludeCharacters: "\"'`\\/@ " }
 
   # ---------------------------------------------------------------- api
   HttpApi:
@@ -159,24 +138,10 @@ Resources:
     Properties:
       StageName: !Ref Stage
       DefaultRouteSettings: { ThrottlingBurstLimit: 50, ThrottlingRateLimit: 25 }
-      CorsConfiguration:
-        AllowOrigins: [!Ref CorsOrigin]
-        AllowMethods: [GET, POST, PUT, OPTIONS]
-        AllowHeaders: [Content-Type, Authorization, If-Match, Idempotency-Key, X-Request-Id, X-Demo-Role, X-Demo-User]
-        MaxAge: 600
+      # No CORS: browsers never call this API; only the web server does (server to server).
       AccessLogSettings:
         DestinationArn: !GetAtt ApiAccessLogs.Arn
         Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","method":"$context.httpMethod","path":"$context.path","status":"$context.status","latency":"$context.responseLatency"}'
-      Auth: !If
-        - AuthOn
-        - DefaultAuthorizer: Cognito
-          Authorizers:
-            Cognito:
-              IdentitySource: $request.header.Authorization
-              JwtConfiguration:
-                issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
-                audience: [!Ref UserPoolClient]
-        - !Ref AWS::NoValue
 
   ApiAccessLogs:
     Type: AWS::Logs::LogGroup
@@ -196,10 +161,14 @@ Resources:
       MemorySize: 1024
       Timeout: 29
       LoggingConfig: { LogFormat: JSON, LogGroup: !Ref ApiLogs }
+      Environment:
+        Variables:
+          WG_BOOTSTRAP_ADMIN_EMAIL: !Ref AdminEmail
+          WG_BOOTSTRAP_ADMIN_SECRET_ARN: !Ref BootstrapAdminPassword
       Events:
         Health:
           Type: HttpApi
-          Properties: { ApiId: !Ref HttpApi, Path: /health, Method: GET, Auth: { Authorizer: NONE } }
+          Properties: { ApiId: !Ref HttpApi, Path: /health, Method: GET }
         Proxy:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Path: "/{proxy+}", Method: ANY }
@@ -210,6 +179,10 @@ Resources:
               # TransactWriteItems is authorised per item (PutItem on this table); no wildcard needed.
               Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem, dynamodb:Query]
               Resource: !GetAtt Table.Arn
+            - Sid: ReadSecrets
+              Effect: Allow
+              Action: [secretsmanager:GetSecretValue]
+              Resource: [!Ref InternalApiKey, !Ref BootstrapAdminPassword]
             - Sid: BedrockExplain
               Effect: Allow
               Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
@@ -251,6 +224,9 @@ Resources:
               Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem]
               Resource: !GetAtt Table.Arn
             - Effect: Allow
+              Action: [secretsmanager:GetSecretValue]
+              Resource: !Ref InternalApiKey
+            - Effect: Allow
               Action: [s3:PutObject]
               Resource: !Sub ${SnapshotBucket.Arn}/snapshots/*
             - Effect: Allow
@@ -280,10 +256,14 @@ Resources:
 
 Outputs:
   ApiUrl:
-    Description: Set as NEXT_PUBLIC_API_URL in Amplify
+    Description: Set as WG_API_URL on the web server (Amplify environment variable). Server-side only.
     Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}
   TableName: { Value: !Ref Table }
   SnapshotBucketName: { Value: !Ref SnapshotBucket }
   AlertTopicArn: { Value: !Ref AlertTopic }
-  UserPoolId: { Condition: AuthOn, Value: !Ref UserPool }
-  UserPoolClientId: { Condition: AuthOn, Value: !Ref UserPoolClient }
+  InternalApiKeySecretArn:
+    Description: Copy its value into the web server's WG_INTERNAL_API_KEY (never into a NEXT_PUBLIC_ variable).
+    Value: !Ref InternalApiKey
+  BootstrapAdminPasswordSecretArn:
+    Description: The first administrator's one-time password. Delete or rotate it after first sign-in.
+    Value: !Ref BootstrapAdminPassword

@@ -33,7 +33,7 @@ export default function OverviewPage() {
       <PageHeader
         title="Tonight in Delhi"
         lede={o ? sevCopy[o.weather.severity] : "Loading tonight's picture…"}
-        actions={<Link href="/optimiser" className="inline-flex h-9 items-center rounded-md bg-emerald px-3.5 text-sm font-medium text-ink transition-colors hover:bg-emerald-strong">Plan tonight&rsquo;s dispatch</Link>}
+        actions={<Link href="/optimiser" className="inline-flex h-9 items-center rounded-md bg-emerald px-3.5 text-sm font-medium text-on-accent transition-colors hover:bg-emerald-strong">Plan tonight&rsquo;s dispatch</Link>}
       />
 
       <div className="grid gap-4 xl:grid-cols-3">

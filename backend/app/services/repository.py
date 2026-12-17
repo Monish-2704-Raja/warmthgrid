@@ -279,7 +279,7 @@ class MemoryRepository(Repository):
             self.settings = OperationalSettings()
             self.scenario = "LIVE"
             self.runs, self.plans, self.idem = {}, {}, {}
-            self.audit = []
+            # audit history is append-only and survives a data reset
             self._save()
 
 

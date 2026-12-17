@@ -49,46 +49,52 @@ class Unauthenticated(Exception):
 USER_RE = re.compile(r"^[A-Za-z0-9._@-]{1,64}$")
 
 
-_RANK = [Role.VIEWER, Role.FIELD, Role.COORDINATOR, Role.ADMIN]
+class ActionRequired(Exception):
+    """403: the session is valid but the account must finish a required step first."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
 
 
-def role_from_claims(claims: dict[str, Any]) -> Role:
-    """Highest-privilege valid role from ``custom:role`` or ``cognito:groups``.
-
-    API Gateway HTTP APIs flatten list claims to strings such as
-    ``"[coordinator viewer]"``; unknown values are ignored, never trusted, and a
-    caller with no recognised role is a viewer.
-    """
-    raw = " ".join(str(claims.get(k) or "") for k in ("custom:role", "cognito:groups"))
-    found = set()
-    for token in re.split(r"[\s,\[\]\"']+", raw):
-        try:
-            found.add(Role(token))
-        except ValueError:
-            continue
-    return max(found, key=_RANK.index, default=Role.VIEWER)
+def client_ip(request: Request) -> str | None:
+    """The browser's address. Behind the web tier (internal key verified) the first
+    X-Forwarded-For hop is the client; otherwise use the socket peer."""
+    s = request.app.state.settings
+    fwd = request.headers.get("x-forwarded-for")
+    if fwd and s.internal_api_key is not None:
+        return fwd.split(",")[0].strip()[:64]
+    return request.client.host if request.client else None
 
 
 def get_principal(request: Request, x_demo_role: str | None = Header(default=None),
                   x_demo_user: str | None = Header(default=None)) -> Principal:
     """Resolve the caller.
 
-    jwt  mode: API Gateway's JWT authorizer (Cognito) has already validated the
-               token; we read its claims from the Lambda event. Role comes from
-               the ``custom:role`` claim or the first ``cognito:groups`` entry.
-    demo mode: local development only — the role is taken from X-Demo-Role.
+    session mode: the web tier forwards the session cookie as X-Session-Token; the
+                  session is validated server-side (idle + absolute expiry, account
+                  status). Restricted accounts may only use /v1/auth/*.
+    demo mode:    tests only (refused elsewhere by Settings): role from X-Demo-Role.
     """
-    s = get_settings()
-    if s.auth_mode == "jwt":
-        event = request.scope.get("aws.event") or {}
-        claims = (((event.get("requestContext") or {}).get("authorizer") or {}).get("jwt") or {}).get("claims") or {}
-        if not claims:
-            raise Unauthenticated("authentication required")
-        role = role_from_claims(claims)
-        return Principal(str(claims.get("email") or claims.get("sub")), role)
-    try:
-        role = Role(x_demo_role) if x_demo_role else Role.VIEWER
-    except ValueError:
-        role = Role.VIEWER
-    user = x_demo_user if x_demo_user and USER_RE.match(x_demo_user) else f"demo-{role.value}"
-    return Principal(user, role)
+    cached = getattr(request.state, "principal", None)
+    if cached is not None:
+        return cached
+    s = request.app.state.settings
+    if s.auth_mode == "demo":
+        try:
+            role = Role(x_demo_role) if x_demo_role else Role.VIEWER
+        except ValueError:
+            role = Role.VIEWER
+        user = x_demo_user if x_demo_user and USER_RE.match(x_demo_user) else f"demo-{role.value}"
+        p = Principal(user, role)
+    else:
+        token = request.headers.get("x-session-token")
+        if not token or len(token) > 128:
+            raise Unauthenticated("Sign in to continue.")
+        a = request.app.state.auth.authenticate(token)
+        p = Principal(a.user.email, a.user.role, account=a.user, session_hash=a.session.token_hash,
+                      restriction=a.restriction)
+        if a.restriction and not request.url.path.startswith("/v1/auth/"):
+            raise ActionRequired(a.restriction)
+    request.state.principal = p
+    return p

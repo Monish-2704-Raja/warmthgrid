@@ -44,3 +44,4 @@ public/maplibre/
 /test-results
 /playwright-report
 /.next-build
+/.next-e2e
