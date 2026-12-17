@@ -93,7 +93,7 @@ class WorkflowEngine:
         with self._guard:
             for wf in self.pf.repo.list_workflows(20):
                 if wf.status == "running":
-                    if wf.id in self._cancels:
+                    if wf.id in self._cancels or self._worker_may_hold(wf):
                         raise ConflictError(f"workflow {wf.id} is still running; wait or cancel it")
                     self._finish(wf.model_copy(update={"error": "interrupted: the server restarted mid-run"}), "failed")
             st_provider, st_model = self.settings.active_provider, self.settings.active_model
@@ -104,6 +104,14 @@ class WorkflowEngine:
             self._cancels[wf.id] = threading.Event()
         self.pf.audit(p, "agent.workflow.start", "workflow", wf.id, provider=wf.provider, model=wf.model,
                       approved_unverified=req.approved_unverified_sources)
+        if self.settings.workflow_function_name:
+            self._cancels.pop(wf.id, None)  # the worker owns this run
+            try:
+                self._invoke_worker(wf, p)
+            except Exception as exc:  # noqa: BLE001 - surface as a failed run, never a silent hang
+                log.exception("could not hand workflow to the worker")
+                return self._finish(wf.model_copy(update={"error": f"could not start the agent worker: {type(exc).__name__}"}), "failed")
+            return wf
         if self.settings.env == "aws" or self.settings.agent_inline:
             return self._execute(wf, p)
         threading.Thread(target=self._execute, args=(wf, p), name=f"wf-{wf.id}", daemon=True).start()
@@ -113,11 +121,56 @@ class WorkflowEngine:
         p.require(Role.COORDINATOR)
         wf = self.pf.repo.get_workflow(wf_id)
         ev = self._cancels.get(wf_id)
-        if wf.status != "running" or ev is None:
+        if wf.status != "running" or (ev is None and not self._worker_may_hold(wf)):
             raise ConflictError(f"workflow {wf_id} is not running")
-        ev.set()
+        if ev is not None:
+            ev.set()
+        else:  # held by the worker Lambda, which polls this flag
+            self.pf.repo.put_workflow(wf.model_copy(update={"cancel_requested": True}))
         self.pf.audit(p, "agent.workflow.cancel", "workflow", wf_id)
         return wf.model_copy(update={"cancel_requested": True})
+
+    # ---------------------------------------------------------------- AWS worker
+    def _worker_may_hold(self, wf: Workflow) -> bool:
+        """A run handed to the worker Lambda counts as live until the worker's own timeout has passed."""
+        if not self.settings.workflow_function_name:
+            return False
+        created = wf.created_at if wf.created_at.tzinfo else wf.created_at.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - created).total_seconds()
+        return age < self.settings.workflow_max_s + 60
+
+    def _invoke_worker(self, wf: Workflow, p: Principal) -> None:
+        import boto3
+
+        payload = {"workflow_id": wf.id, "user_id": p.user_id, "role": p.role.value}
+        boto3.client("lambda", region_name=self.settings.aws_region).invoke(
+            FunctionName=self.settings.workflow_function_name, InvocationType="Event",
+            Payload=json.dumps(payload).encode())
+
+    def run_handed_off(self, wf_id: str, user_id: str, role: str) -> Workflow:
+        """Worker Lambda entry: execute a run the API saved and handed off. Only IAM can invoke the worker."""
+        wf = self.pf.repo.get_workflow(wf_id)
+        if wf.status != "running":
+            return wf  # duplicate async delivery: already finished
+        p = Principal(user_id, Role(role))
+        p.require(Role.COORDINATOR)
+        ev = self._cancels.setdefault(wf.id, threading.Event())
+        done = threading.Event()
+
+        def watch() -> None:  # the API sets cancel_requested in the table; mirror it into the signal
+            while not done.wait(2.0):
+                try:
+                    if self.pf.repo.get_workflow(wf.id).cancel_requested:
+                        ev.set()
+                        return
+                except Exception:  # noqa: BLE001
+                    log.warning("cancel poll failed", exc_info=True)
+
+        threading.Thread(target=watch, name=f"wf-cancel-{wf.id}", daemon=True).start()
+        try:
+            return self._execute(wf, p)
+        finally:
+            done.set()
 
     def propose(self, p: Principal, wf_id: str):
         """Turn a verified workflow's plan into a PROPOSED dispatch plan. Approval stays a separate human step."""

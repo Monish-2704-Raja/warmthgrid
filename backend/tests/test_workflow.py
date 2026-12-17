@@ -316,3 +316,42 @@ def test_propose_rechecks_against_current_stock(pf, repo):
     from app.services.platform import ValidationFailed
     with pytest.raises(ValidationFailed, match="no longer passes"):
         eng.propose(COORD, wf.id)
+
+
+def test_aws_hands_runs_to_the_worker_and_the_worker_finishes_them(pf, monkeypatch):
+    """In AWS the API must answer within API Gateway's 30 s: it saves the run and invokes the worker."""
+    s = S(workflow_function_name="wg-dev-workflow")
+    calls = []
+    eng = WorkflowEngine(pf, s, lambda _s: FakeRunner(honest_script()))
+    monkeypatch.setattr(eng, "_invoke_worker", lambda wf, p: calls.append((wf.id, p.user_id, p.role.value)))
+    wf = eng.start(COORD, WorkflowRequest())
+    assert wf.status == "running" and calls == [(wf.id, COORD.user_id, COORD.role.value)]
+    from app.services.repository import ConflictError
+    with pytest.raises(ConflictError):  # one run at a time, even though this process holds no thread for it
+        eng.start(COORD, WorkflowRequest())
+
+    worker = WorkflowEngine(pf, s, lambda _s: FakeRunner(honest_script()))  # a different Lambda instance
+    done = worker.run_handed_off(wf.id, COORD.user_id, COORD.role.value)
+    assert done.status in ("verified", "verified_with_warnings")
+    assert worker.run_handed_off(wf.id, COORD.user_id, COORD.role.value).status == done.status  # duplicate delivery is a no-op
+
+
+def test_worker_refuses_a_role_that_cannot_run_agents(pf, monkeypatch):
+    s = S(workflow_function_name="wg-dev-workflow")
+    eng = WorkflowEngine(pf, s, lambda _s: FakeRunner(honest_script()))
+    monkeypatch.setattr(eng, "_invoke_worker", lambda wf, p: None)
+    wf = eng.start(COORD, WorkflowRequest())
+    from app.services.platform import ForbiddenError
+    with pytest.raises(ForbiddenError):
+        eng.run_handed_off(wf.id, "viewer@example.org", "viewer")
+
+
+def test_worker_failure_to_start_is_recorded(pf, monkeypatch):
+    s = S(workflow_function_name="wg-dev-workflow")
+    eng = WorkflowEngine(pf, s, lambda _s: FakeRunner(honest_script()))
+
+    def boom(wf, p):
+        raise RuntimeError("AccessDenied")
+    monkeypatch.setattr(eng, "_invoke_worker", boom)
+    wf = eng.start(COORD, WorkflowRequest())
+    assert wf.status == "failed" and "could not start the agent worker" in wf.error

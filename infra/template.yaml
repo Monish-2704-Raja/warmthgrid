@@ -16,13 +16,15 @@ Parameters:
     Type: String
     Description: First administrator. Created on first start with a one-time password stored in Secrets Manager; they must change it and set up two-step verification at first sign-in.
     AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
-  AgentMode:
+  ModelProvider:
     Type: String
-    Default: auto
-    AllowedValues: [auto, bedrock, deterministic]
+    Default: deterministic
+    AllowedValues: [bedrock, deterministic]
+    Description: Lambda cannot reach a self-hosted Ollama. "deterministic" runs every agent step from code (labelled in the UI); "bedrock" needs model access and an approved budget.
   BedrockModelId:
     Type: String
-    Default: us.anthropic.claude-sonnet-4-20250514-v1:0
+    Default: qwen.qwen3-32b-v1:0
+    Description: Open-weight model (Qwen3, Apache-2.0). Confirm it is listed by `aws bedrock list-foundation-models` in BedrockRegion.
   BedrockRegion:
     Type: String
     Default: us-east-1
@@ -49,7 +51,7 @@ Globals:
         WG_AWS_REGION: !Ref AWS::Region
         WG_AUTH_MODE: session
         WG_INTERNAL_API_KEY_SECRET_ARN: !Ref InternalApiKey
-        WG_AGENT_MODE: !Ref AgentMode
+        WG_MODEL_PROVIDER: !Ref ModelProvider
         WG_BEDROCK_MODEL_ID: !Ref BedrockModelId
         WG_BEDROCK_REGION: !Ref BedrockRegion
         WG_ALLOW_RESET: !If [IsProd, "false", "true"]
@@ -165,6 +167,7 @@ Resources:
         Variables:
           WG_BOOTSTRAP_ADMIN_EMAIL: !Ref AdminEmail
           WG_BOOTSTRAP_ADMIN_SECRET_ARN: !Ref BootstrapAdminPassword
+          WG_WORKFLOW_FUNCTION_NAME: !Ref WorkflowFunction
       Events:
         Health:
           Type: HttpApi
@@ -186,14 +189,56 @@ Resources:
             - Sid: BedrockExplain
               Effect: Allow
               Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
-              Resource:
-                - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/*
-                - !Sub arn:${AWS::Partition}:bedrock:*:${AWS::AccountId}:inference-profile/${BedrockModelId}
+              Resource: !Sub arn:${AWS::Partition}:bedrock:${BedrockRegion}::foundation-model/${BedrockModelId}
+            - Sid: StartAgentRun
+              Effect: Allow
+              Action: [lambda:InvokeFunction]
+              Resource: !GetAtt WorkflowFunction.Arn
 
   ApiLogs:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub /warmthgrid/${Stage}/api
+      RetentionInDays: 30
+
+  # ---------------------------------------------------------------- agent worker
+  # Agent runs take 1-2 minutes on a model; API Gateway stops waiting at 30 s. The API saves the
+  # run and invokes this function asynchronously; the web page polls the stored events.
+  WorkflowFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      DockerContext: ../backend
+      Dockerfile: Dockerfile.lambda
+      DockerTag: python3.12-v1
+    Properties:
+      PackageType: Image
+      ImageConfig: { Command: [app.lambda_handler.workflow] }
+      MemorySize: 1024
+      Timeout: 900
+      ReservedConcurrentExecutions: 2
+      LoggingConfig: { LogFormat: JSON, LogGroup: !Ref WorkflowLogs }
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+        MaximumEventAgeInSeconds: 300
+      Policies:
+        - Statement:
+            - Sid: TableAccess
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem, dynamodb:Query]
+              Resource: !GetAtt Table.Arn
+            - Sid: ReadSecrets
+              Effect: Allow
+              Action: [secretsmanager:GetSecretValue]
+              Resource: !Ref InternalApiKey
+            - Sid: BedrockAgents
+              Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+              Resource: !Sub arn:${AWS::Partition}:bedrock:${BedrockRegion}::foundation-model/${BedrockModelId}
+
+  WorkflowLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /warmthgrid/${Stage}/workflow
       RetentionInDays: 30
 
   # ---------------------------------------------------------------- schedule

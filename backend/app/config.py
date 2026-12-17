@@ -75,7 +75,9 @@ class Settings(BaseSettings):
     # Qwen3 4B Instruct (2507, Apache-2.0): non-thinking variant; fast, clean tool calls (see docs/benchmarks).
     ollama_model: str = "qwen3:4b-instruct"
     ollama_num_ctx: int = Field(default=16384, ge=2048, le=131072)  # Ollama defaults to 4096, too small for tool output
-    bedrock_model_id: str = "us.anthropic.claude-sonnet-4-20250514-v1:0"
+    # Open-weight default (Qwen3, Apache-2.0), same family as the local model. Check it is offered
+    # in your account and region (aws bedrock list-foundation-models) before deploying.
+    bedrock_model_id: str = "qwen.qwen3-32b-v1:0"
     bedrock_region: str = "us-east-1"
     model_timeout_s: float = Field(default=60.0, ge=5, le=600)
     model_max_tokens: int = Field(default=700, ge=64, le=4096)
@@ -84,7 +86,11 @@ class Settings(BaseSettings):
     agent_max_turns: int = Field(default=6, ge=1, le=20)
     agent_max_tool_calls: int = Field(default=8, ge=1, le=30)
     agent_retries: int = Field(default=1, ge=0, le=3)
-    agent_inline: bool = False  # run workflows inside the request (always true in AWS Lambda)
+    agent_inline: bool = False  # run workflows inside the request (AWS without a worker function)
+    # AWS: agent runs outlast API Gateway's 30 s limit, so the API hands each run to this worker
+    # Lambda with an asynchronous invoke. Unset locally (runs use a background thread).
+    workflow_function_name: str | None = Field(default=None, max_length=140, pattern=r"^[A-Za-z0-9:_-]+$")
+    workflow_max_s: float = Field(default=900.0, ge=60, le=900)  # worker timeout; older "running" rows are orphans
 
     allow_reset: bool = True  # demo reset endpoint; disable for real operations
     log_level: str = "INFO"

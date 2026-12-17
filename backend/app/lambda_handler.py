@@ -1,6 +1,9 @@
 """AWS Lambda entry points.
 
 * ``api``       – API Gateway (HTTP API) → FastAPI via Mangum.
+* ``workflow``  – agent-run worker. The API saves a run and invokes this
+                  function asynchronously (runs outlast API Gateway's 30 s
+                  limit). Only IAM principals with lambda:InvokeFunction can call it.
 * ``scheduled`` – EventBridge schedule: refresh the Open-Meteo forecast, store a
                   situation snapshot in S3, and publish an SNS alert when the
                   night is classed SEVERE or new shortages appear.
@@ -18,6 +21,15 @@ from app.main import app
 
 api = Mangum(app, lifespan="off")
 log = logging.getLogger("warmthgrid.scheduled")
+
+
+def workflow(event, context):  # noqa: ARG001
+    wf_id, user_id, role = str(event["workflow_id"]), str(event["user_id"]), str(event["role"])
+    if not wf_id.startswith("WF-") or len(wf_id) > 20:
+        raise ValueError("bad workflow id")
+    wf = app.state.workflows.run_handed_off(wf_id, user_id, role)
+    log.info("workflow finished", extra={"workflow_id": wf.id, "status": wf.status})
+    return {"ok": True, "workflow_id": wf.id, "status": wf.status}
 
 
 def scheduled(event, context):  # noqa: ARG001

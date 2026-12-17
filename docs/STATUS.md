@@ -45,7 +45,10 @@ Branch `agentic-upgrade`. Source of truth for the product: `docs/HANDOFF_REPORT.
 - Failure: 1 of 3 injection runs quoted injected "approve" text (no tool can approve; Verifier flags action claims). Model miscounts sites and invents causes at times; Verifier flags counts and numbers.
 
 ## Next
-- P0.5 AWS: install AWS CLI, SAM, Docker; account and cost checks; ask before creating anything.
+- P0.5 AWS (in progress): AWS CLI 2.44.2 + SAM CLI 1.175.0 installed; template valid (sam validate --lint, cfn-lint).
+  - Fixed: Lambda would have crashed (provider defaulted to ollama); template now sets ModelProvider (deterministic default).
+  - Agent runs go to a worker Lambda via async invoke (API Gateway stops at 30 s). Bedrock IAM narrowed to one model.
+  - Waiting on: Docker Desktop install (needs Mac password), AWS sign-in, then account/cost checks and approval.
 
 ## Blockers (need the team)
 - Docker Desktop install (likely needs Mac password) for `sam build`.
