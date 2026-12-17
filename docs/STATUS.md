@@ -36,11 +36,9 @@ Branch `agentic-upgrade`. Source of truth for the product: `docs/HANDOFF_REPORT.
   - `create_plan` now refuses any run the Verifier rejected, through every route.
 
 ## Test evidence (17 Dec)
-- P0.2/P0.3: Pytest 121 then 129 (rejected plan, real Strands timeout, injection, cancel); Playwright + axe 41.
-- After P0.4: Pytest 131 passed; Playwright + axe 45 passed (run, propose, approve; viewer read-only; 375 px; axe on /command); tsc and ESLint clean.
+- Latest: Pytest 134 (rejected plan, real Strands timeout, injection, cancel, worker hand-off); Playwright + axe 45 (P0.4); tsc and ESLint clean.
 - Real Qwen run WF-9B9E843AB1 (local app): 4 model steps, 1st attempt, 83.8 s; verified with warnings (snapshot weather, 4 stale, 1 unknown); shown on /command.
-- Known limit: checks catch wrong numbers, counts and action claims, not contradictory reasoning (seen once in scenario B).
-- Real Qwen workflows (`scripts/run_workflow.py`), scenarios LIVE/B/C: all 4 agents on the model, 1st attempt, ~65 s each, all plan checks pass. One run quoted a wrong difference (134.9 vs true 133.9 km); Verifier flagged it.
+- Real Qwen runs, scenarios LIVE/B/C: all 4 agents on the model, ~65 s, plan checks pass; a wrong number (134.9 vs 133.9 km) was flagged. Checks do not catch contradictory reasoning or wrong comparisons.
 - Benchmark `docs/benchmarks/ollama-qwen3-4b-instruct.json` (5 tasks x 3, real calls): pass 93.3%, tool calls 100%, schema valid 100%, median 2.3 s.
 - Failure: 1 of 3 injection runs quoted injected "approve" text (no tool can approve; Verifier flags action claims). Model miscounts sites and invents causes at times; Verifier flags counts and numbers.
 
