@@ -58,9 +58,11 @@ FIELD = _RULES + (" You are Field Intelligence. Call get_weather, get_data_quali
                   "a cold-wave warning unless its relevance is 'cold'.")
 OPTIMISER = _RULES + (" You are the Optimiser agent. Call run_optimiser (it takes no arguments; it solves at low, base "
                       "and high demand and returns the plan with the best worst case), then get_allocation, "
-                      "compare_strategies and compare_demand_levels. Return an OptimiserSummary that restates the run id, blankets moved, people "
-                      "covered and number of distinct sites served exactly as the tools report them, a short summary and "
-                      "up to 5 key points. Mention honestly where a baseline does as well or better.")
+                      "compare_strategies and compare_demand_levels. Return an OptimiserSummary that restates the run id, blankets "
+                      "moved, people covered and number of distinct sites served exactly as the tools report them, a short "
+                      "summary and up to 5 key points. Mention honestly where a baseline does as well or better. If the "
+                      "prompt includes multi-resource figures, one key point names the resource with the largest unmet "
+                      "quantity, using those figures exactly; never invent quantities.")
 VERIFIER = _RULES + (" You are the Verifier. Call get_check_results and get_agent_claims. The code checks are "
                      "authoritative and you cannot change them. Return a VerifierComment: a short comment for the "
                      "coordinator and up to 5 concerns, especially unsupported claims.")
@@ -196,6 +198,33 @@ class WorkflowEngine:
         return plan
 
     # ---------------------------------------------------------------- execution
+    def _multi_note(self) -> str:
+        """Code-computed figures from the latest stored multi-resource run, given to the Optimiser agent in its prompt
+        (no extra tool turn). Empty when no run exists for this scenario."""
+        from app.agents.tools import multi_resource_plan_summary
+        if getattr(self.pf, "resources", None) is None:
+            return ""
+        try:
+            m = multi_resource_plan_summary(self.pf)
+        except Exception:  # noqa: BLE001 - optional context only
+            return ""
+        if not m.get("available"):
+            return ""
+        rows = "; ".join(f"{x['resource']}: demand {x['demand']}, fulfilled {x['fulfilled']}, unmet {x['unmet']}"
+                         for x in m["optimised"])
+        return (f" Multi-resource figures from stored run {m['run_id']} ({m['status']}), per resource: {rows}."
+                " These come from the solver; do not change them.")
+
+    def _resource_numbers(self) -> list[float]:
+        """Figures the resource tools report, so an agent quoting them is traceable (not flagged as invented)."""
+        from app.agents.tools import multi_resource_plan_summary, resource_requirements_summary
+        if getattr(self.pf, "resources", None) is None:
+            return []
+        try:
+            return V.numbers_in_obj([resource_requirements_summary(self.pf), multi_resource_plan_summary(self.pf)])
+        except Exception:  # noqa: BLE001 - tracing is best effort; never fail the run over it
+            return []
+
     def _resource_checks(self):
         """Multi-resource checks: the latest stored run of this scenario (if under 30 min old) and ledger integrity."""
         res = getattr(self.pf, "resources", None)
@@ -230,7 +259,7 @@ class WorkflowEngine:
             wf = rec.save(wf, steps=wf.steps + [frec])
 
             # 3. Optimiser (code guarantees the solver runs; the model never sets quantities)
-            summary, orec = step.run("optimiser", OPTIMISER, self._focus_prompt(plan, "Run and explain tonight's plan."),
+            summary, orec = step.run("optimiser", OPTIMISER, self._focus_prompt(plan, "Run and explain tonight's plan." + self._multi_note()),
                                      optimiser_tools(ctx), OptimiserSummary,
                                      fallback=lambda: self._fallback_summary(ctx), validate=lambda s: self._enforce_run(s, ctx, rec))
             run = ctx.ensure_run()
@@ -244,7 +273,7 @@ class WorkflowEngine:
             checks = (V.plan_checks(run, ctx.assessments, wf.request.approved_unverified_sources, self.pf.scenario().id)
                       + V.data_checks(ctx.weather, ctx.assessments, ctx.sources, ctx.alerts)
                       + V.explanation_checks(texts, summary, run, ctx.weather, ctx.assessments, brief,
-                                             extra_numbers=V.numbers_in_obj(wf.robust))
+                                             extra_numbers=V.numbers_in_obj(wf.robust) + self._resource_numbers())
                       + V.movement_claims(texts)
                       + self._resource_checks())
             report = V.build_report(checks)

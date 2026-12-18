@@ -18,14 +18,19 @@ from app.services.platform import Platform, Principal
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--scenario", default="LIVE", choices=["LIVE", "A", "B", "C"])
+    ap.add_argument("--scenario", default="LIVE", choices=["LIVE", "A", "B", "C", "D", "E", "F"])
     ap.add_argument("--goal", default="Plan tonight's blanket allocation.")
+    ap.add_argument("--multi", action="store_true", help="first run the eight-resource optimiser, as a coordinator would")
     args = ap.parse_args()
     s = Settings(env="test", agent_mode="auto", weather_offline=True, agent_inline=True)
     pf = Platform(build_repo(s), WeatherService(s))
     coord = Principal("script", Role.COORDINATOR)
     if args.scenario != "LIVE":
         pf.set_scenario(coord, args.scenario)
+    if args.multi:
+        from app.domain.resources import MultiOptimisationRequest
+        mr = pf.resources.optimise(coord, MultiOptimisationRequest())
+        print(f"multi-resource run {mr.id}: {mr.solver_status}, {len(mr.optimised.lines)} lines")
     wf = WorkflowEngine(pf, s).start(coord, WorkflowRequest(goal=args.goal))
     print(f"{wf.id} status={wf.status} provider={wf.provider} model={wf.model} {wf.duration_ms:.0f} ms run={wf.run_id}")
     for st in wf.steps:

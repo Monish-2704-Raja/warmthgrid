@@ -116,21 +116,7 @@ def field_tools(ctx: ToolContext):
     def get_resource_requirements() -> str:
         """Tonight's requirement and shortage state per resource (8 categories), computed by code from stored stock,
         headcounts, issue records and weather rules. Counts only; these are planning assumptions, not standards."""
-        try:
-            _, _, reqs = ctx.pf.resources.requirements(bands=False)
-        except Exception as exc:  # noqa: BLE001 - report, never crash the agent
-            return _j({"error": f"requirements unavailable: {type(exc).__name__}"})
-        per: dict[str, dict] = {}
-        for q in reqs:
-            x = per.setdefault(q.resource_id, {"net_shortage": 0, "critical_sites": [], "unknown_or_stale_sites": [],
-                                               "weather_rules": set()})
-            x["net_shortage"] += q.net_shortage or 0
-            if q.state == "CRITICAL_SHORTAGE":
-                x["critical_sites"].append(q.location_id)
-            if q.state in ("UNKNOWN", "STALE"):
-                x["unknown_or_stale_sites"].append(q.location_id)
-            x["weather_rules"].update(q.weather_adjustments)
-        return _j({k: {**v, "weather_rules": sorted(v["weather_rules"])} for k, v in per.items()})
+        return _j(resource_requirements_summary(ctx.pf))
     return [get_weather, get_data_quality, get_field_reports, get_sources_and_alerts, get_resource_requirements]
 
 
@@ -180,19 +166,7 @@ def optimiser_tools(ctx: ToolContext):
     def get_multi_resource_plan() -> str:
         """The latest stored multi-resource MILP run for this scenario (read-only): per-resource demand, supply,
         fulfilment and baselines, solver status, relaxed fairness floors. This tool never runs or changes anything."""
-        runs = ctx.pf.resources.runs()
-        r = next((x for x in runs if x.scenario_id == ctx.pf.scenario().id), None)
-        if r is None:
-            return _j({"available": False, "note": "no multi-resource run stored for this scenario"})
-        return _j({"available": True, "run_id": r.id, "created_at": r.created_at, "solver": r.solver,
-                   "status": r.solver_status, "fallback_used": r.fallback_used,
-                   "fairness_relaxed": len(r.fairness_relaxed), "limiting_constraints": r.limiting_constraints[:6],
-                   "optimised": [{"resource": m.resource_id, "demand": m.demand, "supply": m.supply,
-                                  "fulfilled": m.fulfilled, "unmet": m.unmet,
-                                  "critical_unresolved": m.critical_sites_unresolved} for m in r.optimised.by_resource],
-                   "baselines": {k: [{"resource": m.resource_id, "fulfilled": m.fulfilled,
-                                      "critical_unresolved": m.critical_sites_unresolved} for m in b.by_resource]
-                                 for k, b in r.baselines.items()}})
+        return _j(multi_resource_plan_summary(ctx.pf))
     return [run_optimiser, get_allocation, compare_strategies, compare_demand_levels, get_multi_resource_plan]
 
 
@@ -205,3 +179,39 @@ def verifier_tools(checks_json: str, claims_json: str):
         """What the other agents said, so you can comment on anything unsupported."""
         return claims_json
     return [get_check_results, get_agent_claims]
+
+
+def resource_requirements_summary(pf) -> dict:
+    """Per-resource totals behind get_resource_requirements (also used to trace numbers agents quote)."""
+    try:
+        _, _, reqs = pf.resources.requirements(bands=False)
+    except Exception as exc:  # noqa: BLE001 - report, never crash the agent
+        return {"error": f"requirements unavailable: {type(exc).__name__}"}
+    per: dict[str, dict] = {}
+    for q in reqs:
+        x = per.setdefault(q.resource_id, {"net_shortage": 0, "critical_sites": [], "unknown_or_stale_sites": [],
+                                           "weather_rules": set()})
+        x["net_shortage"] += q.net_shortage or 0
+        if q.state == "CRITICAL_SHORTAGE":
+            x["critical_sites"].append(q.location_id)
+        if q.state in ("UNKNOWN", "STALE"):
+            x["unknown_or_stale_sites"].append(q.location_id)
+        x["weather_rules"].update(q.weather_adjustments)
+    return {k: {**v, "critical_site_count": len(v["critical_sites"]), "weather_rules": sorted(v["weather_rules"])}
+            for k, v in per.items()}
+
+
+def multi_resource_plan_summary(pf) -> dict:
+    """The latest stored multi-resource run for the active scenario, as get_multi_resource_plan reports it."""
+    r = next((x for x in pf.resources.runs() if x.scenario_id == pf.scenario().id), None)
+    if r is None:
+        return {"available": False, "note": "no multi-resource run stored for this scenario"}
+    return {"available": True, "run_id": r.id, "created_at": r.created_at, "solver": r.solver,
+            "status": r.solver_status, "fallback_used": r.fallback_used,
+            "fairness_relaxed": len(r.fairness_relaxed), "limiting_constraints": r.limiting_constraints[:6],
+            "optimised": [{"resource": m.resource_id, "demand": m.demand, "supply": m.supply,
+                           "fulfilled": m.fulfilled, "unmet": m.unmet,
+                           "critical_unresolved": m.critical_sites_unresolved} for m in r.optimised.by_resource],
+            "baselines": {k: [{"resource": m.resource_id, "fulfilled": m.fulfilled,
+                               "critical_unresolved": m.critical_sites_unresolved} for m in b.by_resource]
+                          for k, b in r.baselines.items()}}
