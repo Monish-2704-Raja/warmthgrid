@@ -58,11 +58,9 @@ FIELD = _RULES + (" You are Field Intelligence. Call get_weather, get_data_quali
                   "a cold-wave warning unless its relevance is 'cold'.")
 OPTIMISER = _RULES + (" You are the Optimiser agent. Call run_optimiser (it takes no arguments; it solves at low, base "
                       "and high demand and returns the plan with the best worst case), then get_allocation, "
-                      "compare_strategies and compare_demand_levels. Return an OptimiserSummary that restates the run id, blankets "
-                      "moved, people covered and number of distinct sites served exactly as the tools report them, a short "
-                      "summary and up to 5 key points. Mention honestly where a baseline does as well or better. If the "
-                      "prompt includes multi-resource figures, one key point names the resource with the largest unmet "
-                      "quantity, using those figures exactly; never invent quantities.")
+                      "compare_strategies and compare_demand_levels. Return an OptimiserSummary that restates the run id, blankets moved, people "
+                      "covered and number of distinct sites served exactly as the tools report them, a short summary and "
+                      "up to 5 key points. Mention honestly where a baseline does as well or better.")
 VERIFIER = _RULES + (" You are the Verifier. Call get_check_results and get_agent_claims. The code checks are "
                      "authoritative and you cannot change them. Return a VerifierComment: a short comment for the "
                      "coordinator and up to 5 concerns, especially unsupported claims.")
@@ -213,7 +211,8 @@ class WorkflowEngine:
         rows = "; ".join(f"{x['resource']}: demand {x['demand']}, fulfilled {x['fulfilled']}, unmet {x['unmet']}"
                          for x in m["optimised"])
         return (f" Multi-resource figures from stored run {m['run_id']} ({m['status']}), per resource: {rows}."
-                " These come from the solver; do not change them.")
+                " These come from the solver; do not change them. Add one key point naming the resource with the"
+                " largest unmet quantity, using these figures exactly.")
 
     def _resource_numbers(self) -> list[float]:
         """Figures the resource tools report, so an agent quoting them is traceable (not flagged as invented)."""

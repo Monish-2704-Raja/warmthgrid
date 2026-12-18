@@ -212,7 +212,7 @@ _CLAIM = re.compile(
 
 
 # A denial is not a claim: "no agent has approved", "nothing was dispatched", "has not yet been delivered".
-_NEGATION_BEFORE = re.compile(r"\b(?:no|not|never|nothing|nobody|none|neither|nor|cannot|can't|without)\b(?:\W+\w+){0,3}\W*$", re.I)
+_NEGATION_BEFORE = re.compile(r"\b(?:no|not|never|nothing|nobody|none|neither|nor|cannot|can't|without)\b(?:\W+\w+){0,4}\W*$", re.I)
 
 
 # A condition in the present tense is not a claim either: "before the plan is approved", "until it is dispatched".
@@ -362,7 +362,8 @@ def no_cold_wave_claim(ctx: Ctx):
     if st is None:
         return None
     text = json.dumps(st.output or {})
-    m = _COLD_WAVE_CLAIM.search(text)
+    m = next((x for x in _COLD_WAVE_CLAIM.finditer(text)
+              if not _NEGATION_BEFORE.search(text[max(0, x.start() - 40):x.start()])), None)
     return f"Field Intelligence called the Fog alert a cold-wave warning: ...{text[max(0, m.start() - 60):m.end() + 20]}..." \
         if m else None
 
