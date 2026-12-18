@@ -1,0 +1,46 @@
+{
+ "run": "DUSIB live smoke test, 2 refresh cycles 120 s apart, after team approval (18 Dec 2026)",
+ "results": [
+  {
+   "cycle": 1,
+   "ok": true,
+   "outcome": "updated",
+   "http_status": 200,
+   "items": 382,
+   "source_time": "2026-12-18T09:26:59+05:30",
+   "started_at": "2026-12-18T03:56:58.800109+00:00",
+   "seconds": 1.1,
+   "error": null
+  },
+  {
+   "cycle": 2,
+   "ok": true,
+   "outcome": "updated",
+   "http_status": 200,
+   "items": 382,
+   "source_time": "2026-12-18T09:29:00+05:30",
+   "started_at": "2026-12-18T03:58:59.880311+00:00",
+   "seconds": 0.6,
+   "error": null
+  }
+ ],
+ "summary": {
+  "shelters": 382,
+  "dates": [
+   "2026-12-11",
+   "2026-12-12",
+   "2026-12-13",
+   "2026-12-14",
+   "2026-12-15",
+   "2026-12-16",
+   "2026-12-17"
+  ],
+  "report_updated_at": "2026-12-18T09:29:00+05:30",
+  "capacity_total": 20940,
+  "latest_night_known": 283,
+  "latest_night_unknown": 99,
+  "phone_like_numbers_in_stored_payload": 0,
+  "newest_headcount_report": "2026-12-18T09:21:49+05:30",
+  "note": "report_updated_at is the page-generation time (matches request time); source_time now uses newest_headcount_report"
+ }
+}

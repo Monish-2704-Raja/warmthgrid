@@ -34,7 +34,7 @@ Branch `stage-completion` (from agentic-upgrade c4703a9). Product background: `d
   - Fixed for AWS: Lambda would not start (provider defaulted to ollama); agent runs now go to a worker Lambda (API Gateway 30 s).
 - P0.6 in progress (17 Dec): scans clean (Bandit 0 med/high; pip-audit, npm audit 0; cfn-lint clean; gitleaks: 1 test-only key in 5c7c89c, now random per run, allowlisted). CI adds Bandit + gitleaks. Compose stack (private API, internal key) built and signed in for real. 25 agent eval cases (`backend/evals`, in pytest deterministic). Docs: security review, write-up (AI tools incl. Claude) rewritten.
 
-- Stage 2 live data (18 Dec): connector framework (`app/connectors/`, refresh history, health, provenance), Open-Meteo + SACHET live, DUSIB built but off pending reuse approval; `/v1/sources`, `/v1/alerts`, `/v1/shelter-occupancy`; Data Quality page shows sources and Delhi alerts. Details: `docs/DATA_SOURCES.md`.
+- Stage 2 live data (18 Dec): connector framework (`app/connectors/`, refresh history, health, provenance), Open-Meteo, SACHET and DUSIB live (DUSIB reuse approved by team 18 Dec; 382 shelters, 2 live cycles, no personal data stored); `/v1/sources`, `/v1/alerts`, `/v1/shelter-occupancy`; Data Quality page shows sources and Delhi alerts. Details: `docs/DATA_SOURCES.md`.
 - CI fixed (18 Dec): e2e built to the wrong folder; Trivy action pin did not exist (now v0.36.0, 3 findings accepted in `.trivyignore.yaml` with reasons).
 
 ## Test evidence (17 Dec)
@@ -48,7 +48,7 @@ Branch `stage-completion` (from agentic-upgrade c4703a9). Product background: `d
 - Stage 3+: LIVE/DEMO separation, LocalStack (S3/SNS/EventBridge), Cedar, 8+ eval cases, rate limiter, backup/restore.
 
 ## Blockers (need the team)
-- DUSIB reuse approval; push approval for stage-completion; video recording.
+- Push approval for stage-completion; video recording.
 
 ## Decisions
 - Models never set quantities, change stock or approve; the MILP decides, a human approves.

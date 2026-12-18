@@ -54,6 +54,7 @@ Globals:
         WG_MODEL_PROVIDER: !Ref ModelProvider
         WG_BEDROCK_MODEL_ID: !Ref BedrockModelId
         WG_BEDROCK_REGION: !Ref BedrockRegion
+        WG_DUSIB_ENABLED: "true"
         WG_ALLOW_RESET: !If [IsProd, "false", "true"]
         WG_LOG_LEVEL: INFO
 

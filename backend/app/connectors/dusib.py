@@ -104,18 +104,25 @@ class DusibConnector(Connector):
     spec = ConnectorSpec(
         id="dusib", name="DUSIB shelter occupancy", publisher="Delhi Urban Shelter Improvement Board, Govt. of NCT of Delhi",
         url=URL, schedule_s=6 * 3600, max_age_s=36 * 3600, schema_version="dusib-occupancy-html/1",
-        terms=("No robots.txt and no published website terms (checked 18 Dec 2026). Reuse permission unconfirmed: "
-               "off until an operator enables it. Names and phone numbers on the page are never stored."),
+        terms=("Public Govt. of NCT of Delhi report. No robots.txt and no published website terms (checked 18 Dec 2026); "
+               "reuse approved by the WarmthGrid team on 18 Dec 2026. Read every 6 h. Names and phone numbers on the page "
+               "are never stored."),
         kind="occupancy", timeout_s=30.0)
 
     def enabled(self):
         if not self.settings.dusib_enabled:
-            return False, "awaiting reuse approval (WG_DUSIB_ENABLED=false)"
+            return False, "turned off (WG_DUSIB_ENABLED=false)"
         return True, None
 
     def collect(self, prev: SourceState | None) -> Collected:
         res = self.http_get(URL)
         data = parse(res.text)
+        # "Report Last Updated" is when the page was generated (it matches the request time), not when
+        # counts were reported, so the source time is the newest headcount report on the page.
+        reported = [o[k] for sh in data["shelters"] for o in sh["occupancy"]
+                    for k in ("day_reported_at", "night_reported_at") if o[k]]
+        if not reported:
+            raise SourceFormatError("no report times found on the occupancy page")
         return Collected(payload=data, items=len(data["shelters"]),
-                         source_time=datetime.fromisoformat(data["report_updated_at"]),
+                         source_time=max(datetime.fromisoformat(t) for t in reported),
                          http_status=res.status, attempts=res.attempts)

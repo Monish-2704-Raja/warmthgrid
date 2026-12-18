@@ -22,7 +22,7 @@ Provenance shown next to source data: VERIFIED (fresh copy from the publisher), 
 |---|---|---|---|---|
 | Open-Meteo forecast | LIVE, recurring | 15 min / 3 h | Delhi hourly and daily forecast | Commercial use without a paid plan |
 | NDMA SACHET alerts (CAP 1.2) | LIVE, recurring | 15 min / 1 h | Alerts whose own area is Delhi, status Actual, newest version only | Guess the alert type; treat fog as a cold wave |
-| DUSIB shelter occupancy | BUILT, OFF (`WG_DUSIB_ENABLED=false`) | 6 h / 36 h | Shelter code, location, building type, capacity, day/night counts and report times | Store names or phone numbers; infer blanket stock or street homelessness from occupancy |
+| DUSIB shelter occupancy | LIVE, recurring (`WG_DUSIB_ENABLED=true`) | 6 h / 36 h | Shelter code, location, building type, capacity, day/night counts and report times | Store names or phone numbers; infer blanket stock or street homelessness from occupancy |
 | IMD APIs | NOT IMPLEMENTED | | | Needs IP whitelisting |
 | OpenStreetMap / Overpass | NOT IMPLEMENTED | | | |
 | Field reports | In-app only | | Headcounts, stock, deliveries from staff | |
@@ -31,7 +31,8 @@ Provenance shown next to source data: VERIFIED (fresh copy from the publisher), 
 
 - **Open-Meteo**: free API for non-commercial use with attribution; data CC BY 4.0. A paid plan is needed before commercial launch.
 - **SACHET** (`sachet.ndma.gov.in`): public early-warning portal; CAP alerts are published for dissemination. robots.txt returns 404. The "RSS" URL returns an HTML list (not RSS); each item links to a CAP XML file. We read the list every 15 min and each CAP file once (cached by identifier), 0.25 s apart.
-- **DUSIB** (`delhishelterboard.in/occupancy-report/`): robots.txt returns 404; the only "terms" link is a 2016 internship notice, so there are no published reuse terms. The page also shows operator names and personal phone numbers. The parser removes those blocks before reading and refuses any kept field that looks like a phone number. **Live use waits for the team to confirm reuse is allowed.**
+- **DUSIB** (`delhishelterboard.in/occupancy-report/`): robots.txt returns 404; the only "terms" link is a 2016 internship notice, so there are no published reuse terms. The page also shows operator names and personal phone numbers. The parser removes those blocks before reading and refuses any kept field that looks like a phone number. **Reuse approved by the WarmthGrid team on 18 Dec 2026**; the connector stays off in code unless `WG_DUSIB_ENABLED=true`.
+- DUSIB's "Report Last Updated" time is when the page was generated (it matched our request time), so the source time we show is the newest headcount report on the page.
 
 ## SACHET rules
 
@@ -47,7 +48,9 @@ Provenance shown next to source data: VERIFIED (fresh copy from the publisher), 
 - Live smoke test, 18 Dec 2026, two cycles 60 s apart (`docs/sources/live_smoke_2026-12-18.json`):
   - Open-Meteo: updated both times, 0.7 s each, source time 08:15 IST.
   - SACHET: cycle 1 read the list and 100 CAP files in 44.1 s; cycle 2 read the list only (0 new files) in 0.2 s. No current alert named Delhi.
-- In the running app (Data Quality page): Open-Meteo and SACHET HEALTHY / VERIFIED, DUSIB Off.
+- DUSIB live smoke test, 18 Dec 2026, two cycles 120 s apart (`docs/sources/dusib_live_smoke_2026-12-18.json`): 382 shelters both times (1.1 s, 0.6 s); total capacity 20,940; latest night known for 283 shelters (6,902 people), unknown for 99; 0 phone-like numbers stored. Newest headcount report 09:21 IST vs page time 09:29 IST.
+- In the running app (Data Quality page): Open-Meteo, SACHET and DUSIB HEALTHY / VERIFIED, refreshed by the local timer.
+- DUSIB occupancy is shown as reported. It is not attached to the simulated demo shelters, and blanket stock or street headcounts are never inferred from it.
 
 ## Scheduling
 

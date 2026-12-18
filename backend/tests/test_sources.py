@@ -195,18 +195,21 @@ def test_dusib_refuses_phone_numbers_in_kept_fields():
         dusib.parse(page)
 
 
-def test_dusib_is_off_until_reuse_is_approved():
+def test_dusib_makes_no_request_when_turned_off():
     repo = MemoryRepository()
     calls = []
     conn = DusibConnector(Settings(env="test"), httpx.Client(transport=httpx.MockTransport(
         lambda r: calls.append(r) or httpx.Response(200, text=DUSIB_PAGE))))
     svc = SourceService(repo, [conn])
     rec = svc.refresh("dusib", "test")
-    assert rec.outcome == "disabled" and "approval" in rec.error and calls == []
+    assert rec.outcome == "disabled" and "WG_DUSIB_ENABLED" in rec.error and calls == []
     assert svc.health("dusib")["status"] == "DISABLED"
     conn.settings = Settings(env="test", dusib_enabled=True)
     rec = svc.refresh("dusib", "test")
     assert rec.ok and rec.items == 3 and len(calls) == 1
+    newest = max(o[k] for sh in dusib.parse(DUSIB_PAGE)["shelters"] for o in sh["occupancy"]
+                 for k in ("day_reported_at", "night_reported_at") if o[k])
+    assert rec.source_time.isoformat() == newest  # newest headcount report, not the page-generation time
 
 
 # ------------------------------------------------------------------ API
