@@ -4,8 +4,8 @@ Latest full run: **18 Dec 2026**, macOS (Apple M5, 16 GB), Python 3.12.14, Node 
 
 | Suite | Command | Result (18 Dec) |
 |---|---|---|
-| Backend (pytest) | `cd backend && .venv/bin/pytest` | **358 passed, 8 skipped** (18 Dec ~22:50 IST; baseline before the upgrade: 281 passed, 5 skipped, no failures). The 8 skipped need DynamoDB Local, LocalStack or a second instance (see below). |
-| Backend against DynamoDB Local / LocalStack | `WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010` / `WG_TEST_LOCALSTACK_URL=http://localhost:4566` | **Re-run after the upgrade (18 Dec 20:34 IST, Docker 29.10.2):** with both endpoints set, the full backend suite is **347 passed, 0 skipped**; after the two SAM-found fixes (18 Dec ~20:50 IST) **353 passed, 0 skipped**; after the destination storage limit and per-scenario completion tests (~21:00 IST) **362 passed, 0 skipped**; final overnight run (~22:50 IST) **366 passed, 0 skipped**. DynamoDB Local tests 15/15 (adds the eight-resource scenario B dispatch), including two new ledger tests (lifecycle and stale-version conflict; multi-item dispatch with short receipt and reconcile over HTTP). The same ledger tests pass on LocalStack's DynamoDB (4/4). LocalStack 2026.12.0 (`lstk start`, Community licence): S3, SNS, EventBridge round trip passes (`test_cloud.py` 19/19). |
+| Backend (pytest) | `cd backend && .venv/bin/pytest` | **360 passed, 8 skipped** (19 Dec ~01:00 IST; baseline before the upgrade: 281 passed, 5 skipped, no failures). The 8 skipped need DynamoDB Local, LocalStack or a second instance (see below). |
+| Backend against DynamoDB Local / LocalStack | `WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010` / `WG_TEST_LOCALSTACK_URL=http://localhost:4566` | **Re-run after the upgrade (18 Dec 20:34 IST, Docker 29.10.2):** with both endpoints set, the full backend suite is **347 passed, 0 skipped**; after the two SAM-found fixes (18 Dec ~20:50 IST) **353 passed, 0 skipped**; after the destination storage limit and per-scenario completion tests (~21:00 IST) **362 passed, 0 skipped**; final overnight run (~22:50 IST) **366 passed, 0 skipped**; 19 Dec ~01:00 IST **368 passed, 0 skipped**. DynamoDB Local tests 15/15 (adds the eight-resource scenario B dispatch), including two new ledger tests (lifecycle and stale-version conflict; multi-item dispatch with short receipt and reconcile over HTTP). The same ledger tests pass on LocalStack's DynamoDB (4/4). LocalStack 2026.12.0 (`lstk start`, Community licence): S3, SNS, EventBridge round trip passes (`test_cloud.py` 19/19). |
 | Browser (Playwright + axe) | `cd web && npx playwright test` | **55 passed, 1 skipped** (the screenshot refresh runs only with `WG_SHOTS_DIR`) |
 | Type check, lint | `npx tsc --noEmit`, `npx eslint .` | clean |
 | Agent evaluation, deterministic | `python -m evals.run --provider deterministic --offline` | **49 / 49**, including 14 multi-resource cases (`docs/evals/deterministic.json`) |
@@ -17,7 +17,7 @@ Latest full run: **18 Dec 2026**, macOS (Apple M5, 16 GB), Python 3.12.14, Node 
 
 The load test ran one uvicorn process with in-memory storage and the deterministic agent, on the same Mac, while the Qwen evaluation was using the GPU. It measures this machine, not a deployment.
 
-## Backend: 366 collected (358 passed, 8 skipped without local AWS services)
+## Backend: 368 collected (360 passed, 8 skipped without local AWS services)
 
 | File | Tests | Covers |
 |---|---|---|

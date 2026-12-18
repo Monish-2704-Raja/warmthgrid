@@ -201,11 +201,20 @@ def resource_requirements_summary(pf) -> dict:
             for k, v in per.items()}
 
 
+MULTI_RUN_MAX_AGE_S = 1800  # same window the Verifier's multi-resource checks use
+
+
 def multi_resource_plan_summary(pf) -> dict:
-    """The latest stored multi-resource run for the active scenario, as get_multi_resource_plan reports it."""
+    """The latest stored multi-resource run for the active scenario, as get_multi_resource_plan reports it. A run older
+    than 30 minutes is not reported as current: stock and weather may have changed since."""
+    from datetime import datetime, timezone
     r = next((x for x in pf.resources.runs() if x.scenario_id == pf.scenario().id), None)
     if r is None:
         return {"available": False, "note": "no multi-resource run stored for this scenario"}
+    age = (datetime.now(timezone.utc) - r.created_at).total_seconds()
+    if age > MULTI_RUN_MAX_AGE_S:
+        return {"available": False, "note": f"latest multi-resource run {r.id} is {int(age // 60)} min old; "
+                                            "re-run the optimiser for current figures"}
     return {"available": True, "run_id": r.id, "created_at": r.created_at, "solver": r.solver,
             "status": r.solver_status, "fallback_used": r.fallback_used,
             "fairness_relaxed": len(r.fairness_relaxed), "limiting_constraints": r.limiting_constraints[:6],

@@ -24,7 +24,8 @@ Figures below were measured on 18 Dec 2026 from the seeded demo data in scenario
 | 2:05 | Agent command centre | "Four Strands agents on a local Qwen model explain the stored solver result. They read; they can't change stock or approve anything. The verdict comes from code checks." | Run agents (or open the warm-up run); point at a real tool call and the multi-resource checks. |
 | 2:20 | Optimiser → Dispatch | "A person proposes one dispatch with several resources, and a coordinator approves it. Approval reserves the source stock; dispatching moves it into transit." | **Propose multi-resource dispatch**, then **Approve plan** and **Issue dispatch instructions** on the Dispatch page. |
 | 2:40 | Dispatch: receipt | "The shelter received fewer jackets than sent, and two were damaged. Only what arrived is added, damaged items are quarantined, and the coordinator records the missing ones as lost." | Enter Good/Damaged below the sent quantity, **Confirm delivery**, then **Reconcile → Lost**. Show the movement history. |
-| 2:55 | Data quality | "Weather comes from Open-Meteo and alerts from NDMA SACHET, each with its last real retrieval. Predict the need, position the resources, protect the vulnerable." | Point at the connector freshness rows. |
+| 2:48 | Data quality | "Weather comes from Open-Meteo and alerts from NDMA SACHET, each with its last real retrieval." | Point at the connector freshness rows. |
+| 2:53 | Terminal: AWS tooling | "Built on AWS open source, run locally: Strands Agents, the API as a Lambda on SAM local, DynamoDB Local and LocalStack. Nothing is deployed to the AWS cloud. Predict the need, position the resources, protect the vulnerable." | Show the terminal with `sam local start-api` serving requests and `docker ps` listing DynamoDB Local and LocalStack. The rules require the video to show AWS use. |
 
 ## If something goes wrong
 

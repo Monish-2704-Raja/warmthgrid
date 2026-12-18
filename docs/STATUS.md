@@ -20,7 +20,7 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 - Commits: 1447d2c (core), 179a330 (UI), 8e707da (agents/evals), f045d06 (docs), then the Qwen result + harness fix.
 
 ## Verified (18 Dec, after the upgrade)
-- 22:50 IST: pytest 358 passed, 8 skipped; with DynamoDB Local + LocalStack 366 passed, 0 skipped. Playwright 55
+- 19 Dec ~01:00 IST: pytest 360 passed, 8 skipped; with DynamoDB Local + LocalStack 368 passed, 0 skipped. Playwright 55
   passed, 1 skipped (opt-in screenshots). tsc, eslint clean.
 - Bandit 1.9.4 (`backend/app`): 0 medium/high, 3 low false positives. pip-audit 2.10.1: no known vulnerabilities.
   Both from the team-installed `~/.venvs/warmthgrid-security`. gitleaks history: no leaks.
@@ -51,4 +51,5 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 - AWS cloud: nothing deployed (no account). Bedrock not exercised.
 
 ## Next
-- Record the demo (`docs/DEMO_SCRIPT.md`). Publication and submission need the team's explicit approval.
+- Submission: follow `docs/SUBMISSION_CHECKLIST.md` (official rules read 19 Dec; form closes midnight IST 20 Dec).
+  Push `stage-completion` to GitHub only on the team's go-ahead; record the demo; each member confirms eligibility.

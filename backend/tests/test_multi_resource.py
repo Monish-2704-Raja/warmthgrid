@@ -699,3 +699,17 @@ def test_blanket_count_endpoint_also_respects_approved_reservations(pf):
     with pytest.raises(ConflictError, match="reserved"):
         pf.record_stock_count(C, sid, held - 1, loc.version)
     assert pf.record_stock_count(C, sid, held, loc.version).stock == held
+
+
+def test_agent_multi_resource_figures_expire_with_the_verifier_window(pf):
+    """The agent is only told a run's figures while the Verifier would still check that run (30 minutes)."""
+    from datetime import timedelta
+    from app.agents.tools import multi_resource_plan_summary
+    from app.domain.resources import MultiOptimisationRequest
+    pf.set_scenario(C, "B")
+    run = pf.resources.optimise(C, MultiOptimisationRequest())
+    assert multi_resource_plan_summary(pf)["available"] is True
+    old = run.model_copy(update={"created_at": run.created_at - timedelta(minutes=31)})
+    pf.repo.put_multi_run(old)
+    s = multi_resource_plan_summary(pf)
+    assert s["available"] is False and "min old" in s["note"]
