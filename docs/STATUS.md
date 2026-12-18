@@ -1,7 +1,7 @@
 # WarmthGrid status
 
-Clock: upgrade started 2026-12-18 18:58 IST; this update 2026-12-18 22:55 IST. Internal feature freeze Sun 20 Dec 10:00 IST
-(~35 h left); internal submission-readiness target 20 Dec 18:00 IST (an internal target, not the official deadline).
+Clock: upgrade started 2026-12-18 18:58 IST; this update 2026-12-19 00:48 IST. Internal feature freeze Sun 20 Dec 10:00 IST
+(~33 h left); internal submission-readiness target 20 Dec 18:00 IST (an internal target, not the official deadline).
 Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI_RESOURCE_UPGRADE_PLAN.md`.
 
 ## Eligibility
@@ -32,7 +32,7 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 - SAM local rebuilt (20:45 IST): eight-resource plan (122 lines) proposed, approved, dispatched, received short and
   reconciled through the API Lambda with TOTP sign-in. Found and fixed: scenarios D–F not selectable over HTTP;
   eight-resource dispatch over DynamoDB's 100-item transaction limit. Both have regression tests.
-- Deterministic eval 49/49. Qwen3 4B 47/49 (2 harness false positives, fixed; both pass on re-run). gitleaks history: no leaks. npm audit: 0 vulnerabilities.
+- Deterministic eval 49/49. Qwen3 4B 49/49 in one full run (19 Dec 00:46 IST). gitleaks history: no leaks. npm audit: 0 vulnerabilities.
 - Scenario B (8 resources): MILP optimal in all stages; critical shortages left 27 vs 30 (proportional) vs 39 (nearest);
   load-km 5,103 vs 5,321 vs 5,581; proportional is more even (Jain). Reported as a trade-off.
 
