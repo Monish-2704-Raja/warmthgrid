@@ -674,3 +674,28 @@ def test_only_the_offline_warning_blocks_surplus(pf):
     reqs = eng.requirements(a2, pf.resources._planning_stock(), pf.resources._issues(), pf.resources._inbound(), w,
                             pf.repo.get_settings(), _now(), pf.scenario(), ["mats"])
     assert next(q for q in reqs if q.location_id == src.location_id).surplus_eligible
+
+
+def test_count_cannot_drop_below_blankets_held_by_a_legacy_plan(pf):
+    """A ledger count may not leave fewer usable blankets than an approved blanket-only plan has reserved."""
+    pf.set_scenario(C, "B")
+    run = pf.optimise(C, [])
+    legacy = pf.create_plan(C, run.id)
+    legacy = pf.approve(C, legacy.id, legacy.version, "ok")
+    sid, held = next(iter(pf._reserved().items()))
+    r = rec(pf, sid, "blankets")
+    with pytest.raises(ConflictError, match="reserved"):
+        pf.resources.record_count(C, sid, ResourceStockCount(resource_id="blankets", on_hand=held - 1, version=r.version))
+    pf.resources.record_count(C, sid, ResourceStockCount(resource_id="blankets", on_hand=held, version=r.version))
+
+
+def test_blanket_count_endpoint_also_respects_approved_reservations(pf):
+    pf.set_scenario(C, "B")
+    run = pf.optimise(C, [])
+    legacy = pf.create_plan(C, run.id)
+    legacy = pf.approve(C, legacy.id, legacy.version, "ok")
+    sid, held = next(iter(pf._reserved().items()))
+    loc = pf.location(sid)
+    with pytest.raises(ConflictError, match="reserved"):
+        pf.record_stock_count(C, sid, held - 1, loc.version)
+    assert pf.record_stock_count(C, sid, held, loc.version).stock == held

@@ -281,6 +281,10 @@ class ResourceService:
         if cur is not None and body.version != cur.version:
             raise ConflictError(f"stock record is at version {cur.version}, you sent {body.version}; reload")
         reserved = cur.reserved if cur else 0
+        held = reserved + (self._legacy_blanket_reserved().get(loc_id, 0) if body.resource_id == "blankets" else 0)
+        if body.on_hand - body.quarantined < held:
+            raise ConflictError(f"{held} items are reserved for approved dispatches; a count of "
+                                f"{body.on_hand - body.quarantined} usable cannot cover them — cancel or re-plan first")
         if body.on_hand - body.quarantined < reserved:
             raise ConflictError(f"{reserved} items are reserved for approved dispatches; a count of "
                                 f"{body.on_hand - body.quarantined} usable cannot cover them — cancel or re-plan first")

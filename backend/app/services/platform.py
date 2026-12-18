@@ -232,6 +232,10 @@ class Platform:
 
         if loc.version != version:
             raise ConflictError(f"location {loc_id} was modified concurrently")
+        held = self._reserved().get(loc_id, 0)
+        if stock < held:
+            raise ConflictError(f"{held} blankets here are reserved for approved dispatches; a count of {stock} cannot "
+                                "cover them — cancel or re-plan first")
         now = _now()
         upd, mv = legacy_stock_sync(self.repo, loc, stock, p.user_id, "COUNT", now)
         new = loc.model_copy(update={"stock": stock, "stock_verified": True, "stock_counted_at": now})
