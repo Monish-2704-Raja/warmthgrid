@@ -51,27 +51,32 @@ function Popover({ label, trigger, children, className }: { label: string; trigg
 }
 
 function ScenarioSwitch() {
-  const { data } = useResource<{ active: Scenario["id"]; items: Scenario[] }>("/v1/scenarios");
+  const { data } = useResource<{ active: Scenario["id"]; mode: "LIVE" | "DEMO"; items: Scenario[] }>("/v1/scenarios");
   const role = useRole();
   const m = useMutation((id: string) => api("/v1/scenario", { method: "PUT", body: { scenario_id: id } }));
   if (!data) return null;
   const canChange = role === "coordinator" || role === "admin";
   return (
     <label className="flex items-center gap-2 text-xs text-fg-muted">
-      <span className="hidden xl:inline">Scenario</span>
+      <span className="hidden xl:inline">Data</span>
       <span className="relative">
         <select
-          aria-label="Active scenario"
+          aria-label="Data mode and scenario"
           value={data.active}
           disabled={!canChange || m.pending}
-          title={canChange ? undefined : "Only a coordinator can change the scenario"}
+          title={canChange ? undefined : "Only a coordinator can change the data mode"}
           onChange={(e) => m.run(e.target.value)}
           className={cx("h-8 max-w-[9.5rem] appearance-none truncate rounded-md border bg-graphite py-0 pl-2.5 pr-7 text-xs text-fg outline-none sm:max-w-none",
-            data.active === "LIVE" ? "border-line-strong" : "border-amber/40")}
+            data.mode === "LIVE" ? "border-emerald/50" : "border-amber/40")}
         >
-          {data.items.map((s) => (
-            <option key={s.id} value={s.id}>{s.id === "LIVE" ? "Live forecast" : `${s.name} (simulated)`}</option>
-          ))}
+          <optgroup label="Real data">
+            {data.items.filter((s) => s.real_data).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </optgroup>
+          <optgroup label="Demo (simulated sites)">
+            {data.items.filter((s) => !s.real_data).map((s) => (
+              <option key={s.id} value={s.id}>{s.id === "LIVE" ? `${s.name}` : `${s.name} (simulated)`}</option>
+            ))}
+          </optgroup>
         </select>
         <ChevronDown aria-hidden className="pointer-events-none absolute right-2 top-2 size-3.5" />
       </span>

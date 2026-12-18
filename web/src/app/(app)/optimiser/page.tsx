@@ -1,12 +1,13 @@
 "use client";
 
+import { DataNote } from "@/components/mode";
 import { AnimatePresence, motion } from "motion/react";
 import { CheckCircle2, Cpu, Send, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { OpsMap } from "@/components/map/OpsMap";
 import { ExplainPanel } from "@/components/ops";
-import { Badge, Button, EmptyState, ErrorState, InlineError, Loading, PageHeader, Panel, SimulatedNote, Stat } from "@/components/ui/primitives";
+import { Badge, Button, EmptyState, ErrorState, InlineError, Loading, PageHeader, Panel, Stat } from "@/components/ui/primitives";
 import { api, useMutation, useResource, useRole } from "@/lib/api";
 import { ago, fmt } from "@/lib/format";
 import type { Assessment, Plan, Run } from "@/lib/types";
@@ -158,7 +159,7 @@ export default function OptimiserPage() {
             </Panel>
             <ExplainPanel topic="allocation" runId={r.id} title="Why this allocation" />
           </div>
-          <SimulatedNote>Allocations are computed from the simulated pilot dataset. Nothing moves until a coordinator approves the plan.</SimulatedNote>
+          <DataNote live="Only placed sites with counted stock can be optimised. Nothing moves until a coordinator approves the plan.">Allocations are computed from the simulated pilot dataset. Nothing moves until a coordinator approves the plan.</DataNote>
         </div>
       )}
     </>

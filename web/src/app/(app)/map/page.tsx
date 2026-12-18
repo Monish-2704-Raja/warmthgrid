@@ -28,11 +28,17 @@ export default function MapPage() {
   const items = useMemo(() => (data?.items ?? []).filter((a) => filter === "all" || a.kind === filter), [data, filter]);
   const sorted = useMemo(() => [...items].sort((a, b) => (b.priority_score ?? -1) - (a.priority_score ?? -1)), [items]);
   const selected = data?.items.find((a) => a.location_id === sel);
+  const unplaced = (data?.items ?? []).filter((a) => a.lat === null).length;
 
   if (error) return <ErrorState error={error} retry={reload} />;
   return (
     <>
-      <PageHeader title="Vulnerability map" lede="Every pilot location, coloured by priority and sized by the number of people without blankets." />
+      <PageHeader title="Vulnerability map" lede="Every placed location, coloured by priority and sized by the number of people without blankets." />
+      {unplaced > 0 && (
+        <p className="mb-3 text-xs text-fg-muted">
+          <span className="num text-fg">{unplaced}</span> of <span className="num">{data?.items.length}</span> sites are not on the map yet. They are in the list; a coordinator can place each one from its detail panel.
+        </p>
+      )}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div role="radiogroup" aria-label="Location type" className="flex rounded-md border border-line bg-graphite p-0.5">
           {FILTERS.map((f) => (
@@ -61,7 +67,8 @@ export default function MapPage() {
                         <span className="block text-xs text-fg-muted">{kindLabel[a.kind]}{a.kind === "depot" ? `, ${a.surplus} spare` : a.gap === null ? ", gap unknown" : `, gap ${a.gap}`}</span>
                       </span>
                       {a.priority_tier !== "N/A" ? <Badge tone={tierTone[a.priority_tier]}>{a.priority_tier.toLowerCase()}</Badge>
-                        : <Badge tone={a.supply_eligible ? "ok" : "muted"}>{a.supply_eligible ? "source" : "blocked"}</Badge>}
+                        : a.kind === "depot" ? <Badge tone={a.supply_eligible ? "ok" : "muted"}>{a.supply_eligible ? "source" : "blocked"}</Badge>
+                        : <Badge>{a.lat === null ? "not placed" : "unknown"}</Badge>}
                     </button>
                   </li>
                 ))}

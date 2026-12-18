@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import type { GeoJSONSource, Map as MLMap } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { C, tierColor } from "@/lib/format";
@@ -14,7 +14,7 @@ const STYLES = {
 };
 const DELHI: [number, number] = [77.225, 28.625];
 
-function toGeo(items: Assessment[], selected?: string | null) {
+function toGeo(items: Placed[], selected?: string | null) {
   return {
     type: "FeatureCollection" as const,
     features: items.map((a) => ({
@@ -31,7 +31,7 @@ function toGeo(items: Assessment[], selected?: string | null) {
   };
 }
 
-function toLines(items: Assessment[], lines: Line[]) {
+function toLines(items: Placed[], lines: Line[]) {
   const pos = new Map(items.map((a) => [a.location_id, [a.lon, a.lat] as [number, number]]));
   return {
     type: "FeatureCollection" as const,
@@ -43,9 +43,13 @@ function toLines(items: Assessment[], lines: Line[]) {
   };
 }
 
-export function OpsMap({ items, lines = [], selected, onSelect, height = 420 }: {
+type Placed = Assessment & { lat: number; lon: number };
+
+export function OpsMap({ items: all, lines = [], selected, onSelect, height = 420 }: {
   items: Assessment[]; lines?: Line[]; selected?: string | null; onSelect?: (id: string) => void; height?: number | string;
 }) {
+  // sites without a position (real shelters before a coordinator places them) are listed elsewhere, not guessed
+  const items = useMemo(() => all.filter((a): a is Placed => a.lat !== null && a.lon !== null), [all]);
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<MLMap | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -115,7 +119,7 @@ export function OpsMap({ items, lines = [], selected, onSelect, height = 420 }: 
 
   return (
     <div className="relative overflow-hidden rounded-md border border-line bg-ink" style={{ height }}>
-      <div ref={ref} className="h-full w-full" aria-label="Map of Delhi pilot locations; the same data is available in the list" role="region" />
+      <div ref={ref} className="h-full w-full" aria-label="Map of Delhi locations; the same data is available in the list" role="region" />
       {failed && <p role="status" className="absolute inset-x-3 top-3 rounded-md border border-amber/30 bg-amber-wash px-3 py-2 text-xs text-amber">{failed}</p>}
       <div aria-hidden className="pointer-events-none absolute left-2 top-2 mr-12 flex flex-wrap gap-x-3 gap-y-1 rounded-md bg-ink/80 px-2.5 py-1.5 text-2xs text-fg-muted">
         <span className="flex items-center gap-1"><i className="size-2 rounded-full bg-red" />Critical</span>

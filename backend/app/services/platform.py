@@ -15,7 +15,7 @@ from app.domain.models import (
 )
 from app.engines import allocation
 from app.engines.assessment import assess
-from app.engines.scenarios import SCENARIOS, get_scenario
+from app.engines.scenarios import SCENARIOS, get_scenario, mode_of
 from app.engines.weather import WeatherService
 from app.services.repository import ConflictError, NotFoundError, Repository
 
@@ -95,23 +95,40 @@ class Platform:
     def scenario(self):
         return get_scenario(self.repo.get_scenario())
 
+    def mode(self) -> str:
+        """LIVE = real records only; DEMO = the simulated pilot dataset."""
+        return mode_of(self.scenario())
+
+    def locations(self) -> list[Location]:
+        """Locations of the current mode. Real and simulated records are never mixed."""
+        real = self.scenario().real_data
+        return [x for x in self.repo.list_locations() if x.simulated != real]
+
+    def location(self, loc_id: str) -> Location:
+        loc = self.repo.get_location(loc_id)
+        if loc.simulated == self.scenario().real_data:
+            raise NotFoundError(f"location {loc_id} is not part of {self.mode()} data")
+        return loc
+
     def weather_now(self) -> WeatherSnapshot:
         return self.weather.for_scenario(self.scenario())
 
     def latest_observations(self) -> dict[str, Observation]:
         latest: dict[str, Observation] = {}
+        ids = {x.id for x in self.locations()}
         for o in self.repo.list_observations():  # newest first
-            latest.setdefault(o.location_id, o)
+            if o.location_id in ids:
+                latest.setdefault(o.location_id, o)
         return latest
 
     def assessments(self, settings: OperationalSettings | None = None) -> tuple[WeatherSnapshot, list[Assessment]]:
         w = self.weather_now()
         s = settings or self.repo.get_settings()
-        return w, assess(self.repo.list_locations(), self.latest_observations(), w, self.scenario(), s, _now())
+        return w, assess(self.locations(), self.latest_observations(), w, self.scenario(), s, _now())
 
     def overview(self) -> dict:
         w, a = self.assessments()
-        plans = self.repo.list_plans()
+        plans = self.plans()
         sites = [x for x in a if x.kind != LocationKind.DEPOT]
         known = [x for x in sites if x.expected_people is not None]
         lines = [ln for p in plans for ln in p.lines]
@@ -136,7 +153,9 @@ class Platform:
             "confirmed_deliveries": sum(ln.status == "DELIVERED" for ln in lines),
             "blankets_delivered": sum(ln.delivered_quantity or 0 for ln in lines if ln.status == "DELIVERED"),
             "data_warnings": sum(len(x.warnings) for x in a),
-            "simulated_data": True,
+            "simulated_data": not self.scenario().real_data,
+            "mode": self.mode(),
+            "unplaced_locations": sum(x.lat is None or x.lon is None for x in a),
         }
 
     def data_quality(self) -> dict:
@@ -149,7 +168,8 @@ class Platform:
         issues = [{"location_id": x.location_id, "name": x.name, "kind": x.kind, "confidence": x.confidence,
                    "headcount": x.headcount, "stock": x.stock, "warnings": x.warnings}
                   for x in sorted(a, key=lambda x: x.confidence)]
-        pending = [o for o in self.repo.list_observations() if not o.verified]
+        ids = {x.location_id for x in a}
+        pending = [o for o in self.repo.list_observations() if not o.verified and o.location_id in ids]
         return {"thresholds": {"fresh_hours": s.fresh_hours, "stale_hours": s.stale_hours},
                 "provenance_counts": counts, "locations": issues,
                 "unverified_reports": [o.model_dump(mode="json") for o in pending[:50]],
@@ -160,7 +180,7 @@ class Platform:
     # ------------------------------------------------------------------ observations
     def submit_observation(self, p: Principal, body: ObservationCreate) -> Observation:
         p.require(Role.FIELD, Role.COORDINATOR)
-        loc = self.repo.get_location(body.location_id)
+        loc = self.location(body.location_id)
         if loc.kind == LocationKind.DEPOT:
             raise ValidationFailed("Collection points have no residents; submit stock counts instead")
         observed_at = body.observed_at or _now()
@@ -172,7 +192,7 @@ class Platform:
             raise ValidationFailed("Managed inventory changes only through delivery confirmation or a stock count")
         obs = Observation(id=_id("OBS"), location_id=loc.id, headcount=body.headcount,
                           blankets_observed=body.blankets_observed, observed_at=observed_at, reporter=p.user_id,
-                          verified=False, notes=body.notes, simulated=False)
+                          verified=False, notes=body.notes, simulated=loc.simulated)
         self.repo.put_observation(obs)
         if loc.kind == LocationKind.STREET and body.blankets_observed is not None:
             # a street count is an observation of blankets in people's hands, not managed stock
@@ -193,13 +213,60 @@ class Platform:
 
     def record_stock_count(self, p: Principal, loc_id: str, stock: int, version: int) -> Location:
         p.require(Role.COORDINATOR)
-        loc = self.repo.get_location(loc_id)
+        loc = self.location(loc_id)
         if loc.kind == LocationKind.STREET:
             raise ValidationFailed("Street sites have no managed stock; submit a field observation")
         new = self.repo.put_location(loc.model_copy(update={"stock": stock, "stock_verified": True,
                                                             "stock_counted_at": _now()}), version)
         self.audit(p, "inventory.counted", "location", loc_id, before=loc.stock, after=stock)
         return new
+
+    def set_position(self, p: Principal, loc_id: str, lat: float, lon: float, version: int) -> Location:
+        """A coordinator places a site on the map (real DUSIB shelters arrive without coordinates)."""
+        p.require(Role.COORDINATOR)
+        loc = self.location(loc_id)
+        if not (28.2 <= lat <= 29.0 and 76.7 <= lon <= 77.6):
+            raise ValidationFailed("position must be inside the Delhi NCR area")
+        new = self.repo.put_location(loc.model_copy(update={"lat": round(lat, 6), "lon": round(lon, 6)}), version)
+        self.audit(p, "location.positioned", "location", loc_id, before=[loc.lat, loc.lon], after=[new.lat, new.lon])
+        return new
+
+    def sync_dusib(self, payload: dict) -> dict:
+        """Load DUSIB shelters as real locations and their latest reported night counts as headcounts.
+
+        Never touches blanket stock (unknown until counted) and never creates street sites. Coordinates and stock
+        counts set by coordinators are kept. Publisher counts are recorded as verified observations by DUSIB."""
+        from app.connectors.dusib import latest_night
+
+        existing = {x.id: x for x in self.repo.list_locations()}
+        seen_obs = {o.id for o in self.repo.list_observations()}
+        added = updated = new_obs = 0
+        for sh in payload.get("shelters", []):
+            code = sh["ns_code"]
+            lid = f"DUSIB-{code}"
+            fields = {"name": sh["location"][:160] or f"DUSIB shelter {code}", "area": sh["building_type"].title(),
+                      "capacity": sh["capacity"], "simulated": False,
+                      "source_note": f"DUSIB occupancy report, shelter {code} (real data)"}
+            cur = existing.get(lid)
+            if cur is None:
+                self.repo.put_location(Location(id=lid, kind=LocationKind.SHELTER, stock=0, stock_verified=False,
+                                                stock_counted_at=None, **fields), None)
+                added += 1
+            elif any(getattr(cur, k) != v for k, v in fields.items()):
+                self.repo.put_location(cur.model_copy(update=fields), cur.version)
+                updated += 1
+            ln = latest_night(sh)
+            if ln and ln["night"] is not None and ln["night_reported_at"]:
+                oid = f"OBS-DUSIB-{code}-{ln['date']}"
+                if oid not in seen_obs:
+                    self.repo.put_observation(Observation(
+                        id=oid, location_id=lid, headcount=min(ln["night"], 5000),
+                        observed_at=datetime.fromisoformat(ln["night_reported_at"]), reporter="DUSIB",
+                        verified=True, verified_by="DUSIB (publisher)", simulated=False,
+                        notes=f"Night occupancy for {ln['date']} from the DUSIB report"))
+                    new_obs += 1
+        log.info("dusib sync", extra={"added": added, "updated": updated, "observations": new_obs})
+        return {"added": added, "updated": updated, "observations": new_obs}
 
     # ------------------------------------------------------------------ settings & scenarios
     def set_scenario(self, p: Principal, scenario_id: str) -> dict:
@@ -235,7 +302,7 @@ class Platform:
         _, a = self.assessments(s)
         r = allocation.run_all(a, s)
         run = OptimisationRun(id=_id("RUN"), created_at=_now(), created_by=p.user_id,
-                              scenario_id=self.scenario().id, **r)
+                              scenario_id=self.scenario().id, simulated=not self.scenario().real_data, **r)
         self.repo.put_run(run)
         self.audit(p, "optimisation.run", "run", run.id, solver=run.solver, status=run.solver_status,
                    fallback=run.fallback_used, approved_unverified=approved_unverified, digest=run.inputs_digest)
@@ -250,7 +317,7 @@ class Platform:
         if approved_unverified:
             s = s.model_copy(update={"approved_unverified_sources":
                                      sorted(set(s.approved_unverified_sources) | set(approved_unverified))})
-        w, sc, locs, obs, now = self.weather_now(), self.scenario(), self.repo.list_locations(), \
+        w, sc, locs, obs, now = self.weather_now(), self.scenario(), self.locations(), \
             self.latest_observations(), _now()
 
         def assess_at(m: float):
@@ -259,7 +326,7 @@ class Platform:
 
         def persist(level, mult, r):
             run = OptimisationRun(id=_id("RUN"), created_at=_now(), created_by=p.user_id, scenario_id=sc.id,
-                                  demand_level=level, demand_multiplier=mult, **r)
+                                  demand_level=level, demand_multiplier=mult, simulated=not sc.real_data, **r)
             self.repo.put_run(run)
             return run.id
 
@@ -268,6 +335,15 @@ class Platform:
                    best_overall=res.best_overall, approved_unverified=approved_unverified,
                    levels={a.level: a.multiplier for a in res.assumptions})
         return res
+
+    def plans(self):
+        """Dispatch plans of the current mode."""
+        real = self.scenario().real_data
+        return [x for x in self.repo.list_plans() if x.simulated != real]
+
+    def runs(self):
+        real = self.scenario().real_data
+        return [x for x in self.repo.list_runs() if x.simulated != real]
 
     # ------------------------------------------------------------------ dispatch workflow
     def _reserved(self, exclude_plan: str | None = None) -> dict[str, int]:
@@ -293,13 +369,15 @@ class Platform:
                 raise ConflictError(f"run {run_id} already has active plan {other.id} (duplicate dispatch protection)")
         if not run.optimised.lines:
             raise ValidationFailed("optimisation produced no movements — nothing to dispatch")
+        if run.simulated == self.scenario().real_data:
+            raise ValidationFailed(f"run {run_id} belongs to {'DEMO' if run.simulated else 'LIVE'} data; switch mode first")
         names = {x.id: x.name for x in self.repo.list_locations()}
         lines = [DispatchLine(id=f"L{k + 1:02d}", source_id=ln.source_id, source_name=names.get(ln.source_id, ln.source_id),
                               destination_id=ln.destination_id, destination_name=names.get(ln.destination_id, ln.destination_id),
                               quantity=ln.quantity, distance_km=ln.distance_km)
                  for k, ln in enumerate(run.optimised.lines)]
         m = run.optimised.metrics
-        plan = DispatchPlan(id=_id("DSP"), run_id=run.id, scenario_id=run.scenario_id, status=DispatchStatus.PROPOSED,
+        plan = DispatchPlan(id=_id("DSP"), run_id=run.id, scenario_id=run.scenario_id, simulated=run.simulated, status=DispatchStatus.PROPOSED,
                             created_at=_now(), created_by=p.user_id, lines=lines,
                             summary=(f"{m.blankets_moved} blankets over {m.routes} routes; covers {m.people_covered}/"
                                      f"{m.people_expected} expected people; {m.shortage_locations} sites still short."))
@@ -401,5 +479,15 @@ class Platform:
     def reset_demo(self, p: Principal) -> None:
         p.require(Role.ADMIN)
         locs, obs = build_seed()
-        self.repo.reset(locs, obs)
+        # real records (DUSIB shelters, real reports, coordinator positions and counts) survive a demo reset
+        real = [x for x in self.repo.list_locations() if not x.simulated]
+        real_ids = {x.id for x in real}
+        real_obs = [o for o in self.repo.list_observations() if o.location_id in real_ids]
+        real_runs = [r for r in self.repo.list_runs() if not r.simulated]
+        real_plans = [x for x in self.repo.list_plans() if not x.simulated]
+        self.repo.reset(locs + real, obs + real_obs)
+        for r in real_runs:
+            self.repo.put_run(r)
+        for x in real_plans:  # versions restart at 1; any open edit gets a conflict and reloads
+            self.repo.put_plan(x, None)
         self.audit(p, "demo.reset", "system", "seed")

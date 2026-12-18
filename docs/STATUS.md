@@ -33,19 +33,19 @@ Branch `stage-completion` (from agentic-upgrade c4703a9). Product background: `d
   - `infra/local/up.sh` + `make_local_template.py` write a git-ignored local template (fresh key); deployable template unchanged.
   - Fixed for AWS: Lambda would not start (provider defaulted to ollama); agent runs now go to a worker Lambda (API Gateway 30 s).
 - P0.6 in progress (17 Dec): scans clean (Bandit 0 med/high; pip-audit, npm audit 0; cfn-lint clean; gitleaks: 1 test-only key in 5c7c89c, now random per run, allowlisted). CI adds Bandit + gitleaks. Compose stack (private API, internal key) built and signed in for real. 25 agent eval cases (`backend/evals`, in pytest deterministic). Docs: security review, write-up (AI tools incl. Claude) rewritten.
-
 - Stage 2 live data (18 Dec): connector framework (`app/connectors/`, refresh history, health, provenance), Open-Meteo, SACHET and DUSIB live (DUSIB reuse approved by team 18 Dec; 382 shelters, 2 live cycles, no personal data stored); `/v1/sources`, `/v1/alerts`, `/v1/shelter-occupancy`; Data Quality page shows sources and Delhi alerts. Details: `docs/DATA_SOURCES.md`.
+- Stage 3 LIVE/DEMO separation (18 Dec): scenario `REAL` = real records only (382 DUSIB shelters imported; stock UNKNOWN until counted; unplaced sites off map and out of the MILP); demo reset keeps real data; coordinator can place a site and record a count from its detail panel. Details: DATA_SOURCES.md.
 - CI fixed (18 Dec): e2e built to the wrong folder; Trivy action pin did not exist (now v0.36.0, 3 findings accepted in `.trivyignore.yaml` with reasons).
 
-## Test evidence (17 Dec)
-- Latest (18 Dec): Pytest 190 + 2 skipped (DynamoDB Local) incl. 25 source tests; Playwright + axe 45; tsc, ESLint, Trivy clean.
+## Test evidence
+- Latest (18 Dec, Stage 3): Pytest 197 + 2 skipped; Playwright + axe 46; tsc, ESLint clean. Browser check: Live data shows 382 shelters, stock unknown, place + count work.
 - Qwen eval (18 Dec): 25/25 (2 re-scored after harness wording fixes), schema valid 100%, median 67 s; `docs/evals/`.
 - Local Lambda run WF-6E3B093646: ApiFunction -> async invoke -> WorkflowFunction (sam local start-lambda, 202) -> 4 Strands agents on Qwen via Ollama, 85.6 s, verified with warnings, 31 events in DynamoDB Local; shown on /command (web on SAM, port 3002). ScheduledFunction invoked: forecast refresh 1.3 s (S3/SNS not exercised).
 - Real Qwen runs, scenarios LIVE/B/C: all 4 agents on the model, ~65 s, plan checks pass; a wrong number (134.9 vs 133.9 km) was flagged. Checks do not catch contradictory reasoning or wrong comparisons.
 - Benchmark `docs/benchmarks/ollama-qwen3-4b-instruct.json` (5 tasks x 3, real calls): pass 93.3%, tool calls 100%, schema valid 100%, median 2.3 s.
 
 ## Next
-- Stage 3+: LIVE/DEMO separation, LocalStack (S3/SNS/EventBridge), Cedar, 8+ eval cases, rate limiter, backup/restore.
+- Stage 4/5: LocalStack (S3/SNS/EventBridge), Cedar, 8+ eval cases, rate limiter, backup/restore.
 
 ## Blockers (need the team)
 - Push approval for stage-completion; video recording.

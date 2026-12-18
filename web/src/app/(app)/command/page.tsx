@@ -1,10 +1,11 @@
 "use client";
 
+import { DataNote } from "@/components/mode";
 import { Check, ExternalLink, Play, Send, ShieldCheck, ShieldX, Square } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckList, EventLog, RobustTable, StepPipeline, WorkflowList, statusLabel, statusTone } from "@/components/agents/parts";
-import { Badge, Button, EmptyState, ErrorState, InlineError, Loading, PageHeader, Panel, SimulatedNote } from "@/components/ui/primitives";
+import { Badge, Button, EmptyState, ErrorState, InlineError, Loading, PageHeader, Panel } from "@/components/ui/primitives";
 import { api, newKey, useMutation, useResource, useRole } from "@/lib/api";
 import { ago, fmt, providerLabel } from "@/lib/format";
 import type { AgentEvent, Plan, ProviderStatus, Workflow } from "@/lib/types";
@@ -80,7 +81,7 @@ export default function CommandCentrePage() {
           )}
         </div>
       </div>
-      <SimulatedNote>Agent runs use the simulated pilot dataset. Nothing moves until a coordinator approves a plan.</SimulatedNote>
+      <DataNote live="Agent runs use the same real records. Nothing moves until a coordinator approves a plan.">Agent runs use the simulated pilot dataset. Nothing moves until a coordinator approves a plan.</DataNote>
     </>
   );
 }

@@ -52,6 +52,14 @@ Provenance shown next to source data: VERIFIED (fresh copy from the publisher), 
 - In the running app (Data Quality page): Open-Meteo, SACHET and DUSIB HEALTHY / VERIFIED, refreshed by the local timer.
 - DUSIB occupancy is shown as reported. It is not attached to the simulated demo shelters, and blanket stock or street headcounts are never inferred from it.
 
+## Live and demo data (Stage 3, 18 Dec 2026)
+
+- A successful DUSIB refresh with new data runs `Platform.sync_dusib` (also once at startup from the last stored fetch). Each shelter becomes a real location `DUSIB-<code>` (`simulated=false`) and its latest night count a verified observation by "DUSIB", observed at DUSIB's own report time.
+- Imports never overwrite a coordinator's map position or blanket count, and never create stock: a new shelter starts with stock never counted (UNKNOWN), and no position (left off the map and out of optimisation until placed; Delhi NCR bounds enforced).
+- LIVE mode (scenario `REAL`) shows only `simulated=false` records; DEMO modes show only the simulated pilot. Runs and plans carry the mode's flag; a plan cannot be made from the other mode's run.
+- Not inferred, ever: blanket stock, street headcounts, or shortages from occupancy. Unknown gaps stay unknown and are excluded from the optimiser with a reason.
+- Tests: `backend/tests/test_live_mode.py` (7), `web/e2e/mode.spec.ts`.
+
 ## Scheduling
 
 - AWS (template): the EventBridge schedule invokes the scheduled Lambda, which calls `refresh_all("schedule")`. Not deployed.

@@ -18,8 +18,10 @@ class UnknownSource(KeyError):
 
 
 class SourceService:
-    def __init__(self, repo, connectors: list[Connector]):
+    def __init__(self, repo, connectors: list[Connector], on_update: dict | None = None):
         self.repo = repo
+        # source_id -> callable(payload); run after a successful refresh with new data
+        self.on_update = on_update or {}
         self.connectors = {c.spec.id: c for c in connectors}
         self._locks = {c.spec.id: threading.Lock() for c in connectors}
 
@@ -72,6 +74,12 @@ class SourceService:
                                 source_time=got.source_time, schema_version=c.spec.schema_version,
                                 endpoint=c.spec.url, actor=actor)
             self.repo.add_source_refresh(rec)
+            hook = self.on_update.get(source_id)
+            if hook and not got.not_modified:
+                try:
+                    hook(got.payload)
+                except Exception:  # noqa: BLE001 - the refresh is recorded; a failed import is logged, not hidden
+                    log.exception("source import failed", extra={"source": source_id})
             return rec
         finally:
             self._locks[source_id].release()

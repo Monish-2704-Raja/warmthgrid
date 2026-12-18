@@ -22,12 +22,15 @@ Team Nexora · Winter Hacks 2026 (WeMakeDevs × AWS Builder Center)
 
 ## Data modes
 
-| Mode | Weather | Shelters, people, stock |
-|---|---|---|
-| **Live forecast** (default) | Real Open-Meteo forecast for Delhi | Simulated pilot data, labelled on every page |
-| **Scenarios A, B and C** (demo) | Simulated: normal winter, severe cold wave, inventory disruption | Simulated pilot data |
+The top-bar **Data** menu switches between two modes. Records from one mode never appear in the other.
 
-There is no real shelter or stock feed yet. The connectors for official sources (NDMA SACHET alerts, DUSIB occupancy) are planned, not built. Simulated shortages are never attached to real shelters.
+| Mode | Option | Weather | Shelters, people, stock |
+|---|---|---|---|
+| **LIVE** | Live data | Real Open-Meteo forecast | Real records only: the 382 DUSIB night shelters and their reported night counts, plus your team's field reports and blanket counts. Blanket stock stays **unknown** until someone counts it; a shelter stays off the map until a coordinator enters its position. |
+| DEMO (default) | Real forecast, demo sites | Real Open-Meteo forecast | Simulated Delhi pilot sites, labelled on every page |
+| DEMO | Scenarios A, B, C | Simulated: normal winter, severe cold wave, inventory disruption | Simulated pilot sites |
+
+Live mode never infers blanket stock or street homelessness from shelter occupancy, and simulated shortages are never attached to real shelters. A run or plan made in one mode cannot be dispatched from the other. "Restore demo data" in Settings leaves real records, counts, positions and plans alone. Sources and terms: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ## What runs where
 

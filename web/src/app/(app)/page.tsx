@@ -1,11 +1,12 @@
 "use client";
 
+import { DataNote } from "@/components/mode";
 import Link from "next/link";
 import { useState } from "react";
 import { TempRibbon } from "@/components/charts/charts";
 import { OpsMap } from "@/components/map/OpsMap";
 import { ExplainPanel, SiteDetail } from "@/components/ops";
-import { Badge, ErrorState, Loading, PageHeader, Panel, SimulatedNote, Stat, cx } from "@/components/ui/primitives";
+import { Badge, ErrorState, Loading, PageHeader, Panel, Stat, cx } from "@/components/ui/primitives";
 import { useResource } from "@/lib/api";
 import { fmt, severityTone, tierTone } from "@/lib/format";
 import type { Assessment, Overview, Weather } from "@/lib/types";
@@ -89,9 +90,9 @@ export default function OverviewPage() {
       <div className={cx("mt-4 grid gap-4 lg:grid-cols-2")}>
         <ExplainPanel topic="priorities" title="Why these sites come first" />
         <div className="space-y-3">
-          <SimulatedNote>
+          <DataNote>
             Shelter, street-site and inventory figures are a simulated Delhi pilot dataset, not verified field observations or DUSIB records. Weather is {o?.weather.simulated ? "a simulated scenario" : "the live Open-Meteo forecast"}.
-          </SimulatedNote>
+          </DataNote>
         </div>
       </div>
     </>

@@ -112,7 +112,15 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
 
     app.state.workflows = WorkflowEngine(app.state.platform, s)
     app.state.sources = SourceService(app.state.platform.repo, [
-        OpenMeteoConnector(s, app.state.platform.weather), SachetConnector(s), DusibConnector(s)])
+        OpenMeteoConnector(s, app.state.platform.weather), SachetConnector(s), DusibConnector(s)],
+        on_update={"dusib": app.state.platform.sync_dusib})
+    if s.dusib_enabled:  # load real shelters from the last stored fetch, without waiting for the next refresh
+        st = app.state.platform.repo.get_source_state("dusib")
+        if st and st.payload:
+            try:
+                app.state.platform.sync_dusib(st.payload)
+            except Exception:  # noqa: BLE001 - startup must not fail on a bad stored payload; it is logged
+                log.exception("dusib import at startup failed")
     if s.local_source_timer and s.env == "local":
         app.state.source_timer = app.state.sources.start_local_timer()
     app.state.auth = AuthService(s, auth_store or build_auth_store(s), app.state.platform.repo)

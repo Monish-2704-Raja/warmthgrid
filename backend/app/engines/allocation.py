@@ -65,7 +65,11 @@ def build_problem(assessments: list[Assessment], s: OperationalSettings) -> Prob
             else:
                 ex_s.append({"id": a.location_id, "name": a.name, "surplus": a.surplus, "reason": a.supply_block_reason})
         if a.gap_status == "UNKNOWN":
-            ex_d.append({"id": a.location_id, "name": a.name, "reason": "Headcount unknown — cannot estimate demand"})
+            reason = ("Headcount unknown — cannot estimate demand" if a.headcount.value is None
+                      else "Blanket stock unknown — cannot estimate the gap")
+            ex_d.append({"id": a.location_id, "name": a.name, "reason": reason})
+        elif a.gap and a.gap > 0 and (a.lat is None or a.lon is None):
+            ex_d.append({"id": a.location_id, "name": a.name, "reason": "No map position — distance unknown"})
         elif a.gap and a.gap > 0:
             dests.append(Node(a.location_id, a.lat, a.lon, a.gap, a.severity_weight))
     sources.sort(key=lambda n: n.id)

@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { Bot, ClipboardPlus, Sparkles, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { RealSiteTools } from "@/components/mode";
 import { api, newKey, useMutation, useRole } from "@/lib/api";
 import { fmt, hoursLabel, kindLabel, providerLabel, tierTone } from "@/lib/format";
 import type { Assessment, Explanation } from "@/lib/types";
@@ -64,7 +65,7 @@ export function SiteDetail({ a, onClose }: { a: Assessment; onClose?: () => void
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold">{a.name}</h3>
-          <p className="text-xs text-fg-muted">{kindLabel[a.kind]}, {a.area} Delhi</p>
+          <p className="text-xs text-fg-muted">{kindLabel[a.kind]}, {a.area}{a.simulated ? " Delhi" : ""}{a.simulated ? "" : ", DUSIB record"}</p>
         </div>
         <div className="flex items-center gap-1.5">
           {a.priority_tier !== "N/A" && <Badge tone={tierTone[a.priority_tier]}>{a.priority_tier.toLowerCase()}</Badge>}
@@ -75,8 +76,8 @@ export function SiteDetail({ a, onClose }: { a: Assessment; onClose?: () => void
         <div><dt className="text-xs text-fg-muted">Latest headcount</dt><dd className="mt-1 flex items-center gap-2"><span className="num">{fmt(a.headcount.value)}</span><ProvTag p={a.headcount.provenance} title={a.headcount.note ?? undefined} /></dd><dd className="text-2xs text-fg-faint">{hoursLabel(a.headcount.age_hours)}</dd></div>
         <div><dt className="text-xs text-fg-muted">Blankets on site</dt><dd className="mt-1 flex items-center gap-2"><span className="num">{fmt(a.stock.value)}</span><ProvTag p={a.stock.provenance} /></dd><dd className="text-2xs text-fg-faint">{hoursLabel(a.stock.age_hours)}</dd></div>
         {a.kind !== "depot" && <>
-          <div><dt className="text-xs text-fg-muted">Expected tonight</dt><dd className="num mt-1">{fmt(a.expected_people)} {a.scenario_adjustment ? <span className="text-xs text-fg-faint">(+{a.scenario_adjustment} scenario adjustment)</span> : null}</dd></div>
-          <div><dt className="text-xs text-fg-muted">Estimated gap</dt><dd className={cx("num mt-1 font-semibold", (a.gap ?? 0) > 0 ? "text-amber" : "text-emerald-strong")}>{a.gap === null ? "Unknown" : fmt(a.gap)}</dd></div>
+          <div><dt className="text-xs text-fg-muted">Expected tonight</dt><dd className="num mt-1">{fmt(a.expected_people)} {a.scenario_adjustment ? <span className="text-xs text-fg-faint">(+{a.scenario_adjustment} cold-night allowance, set in Settings)</span> : null}</dd></div>
+          <div><dt className="text-xs text-fg-muted">Estimated gap</dt><dd className={cx("num mt-1 font-semibold", a.gap === null ? "text-fg-muted" : a.gap > 0 ? "text-amber" : "text-emerald-strong")}>{a.gap === null ? "Unknown" : fmt(a.gap)}</dd></div>
         </>}
         {a.surplus > 0 && <div className="col-span-2"><dt className="text-xs text-fg-muted">Spare stock</dt><dd className="mt-1 text-sm"><span className="num font-medium">{a.surplus}</span> blankets {a.supply_eligible ? <span className="text-emerald-strong">can be dispatched</span> : <span className="text-amber">{a.supply_block_reason}</span>}</dd></div>}
       </dl>
@@ -95,6 +96,7 @@ export function SiteDetail({ a, onClose }: { a: Assessment; onClose?: () => void
           <p className="mt-2 text-2xs text-fg-faint">Prototype prioritisation index, not a medical risk assessment.</p>
         </div>
       )}
+      <RealSiteTools a={a} />
       {a.warnings.length > 0 && (
         <ul className="space-y-1 rounded-md border border-amber/25 bg-amber-wash/50 p-2.5 text-xs text-amber">
           {a.warnings.map((w) => <li key={w}>{w}</li>)}

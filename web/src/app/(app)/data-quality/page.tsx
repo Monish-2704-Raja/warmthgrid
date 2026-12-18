@@ -1,9 +1,10 @@
 "use client";
 
+import { DataNote } from "@/components/mode";
 import { BadgeCheck } from "lucide-react";
 import { ExplainPanel, FieldReportButton } from "@/components/ops";
 import { AlertsPanel, SourcesPanel } from "@/components/sources";
-import { Button, ErrorState, InlineError, Loading, PageHeader, Panel, ProvTag, SimulatedNote, cx } from "@/components/ui/primitives";
+import { Button, ErrorState, InlineError, Loading, PageHeader, Panel, ProvTag, cx } from "@/components/ui/primitives";
 import { api, useMutation, useResource, useRole } from "@/lib/api";
 import { ago, hoursLabel, kindLabel } from "@/lib/format";
 import type { Assessment, DataQuality, Observation, Provenance } from "@/lib/types";
@@ -99,7 +100,7 @@ export default function DataQualityPage() {
           </Panel>
           <div className="grid gap-4 lg:grid-cols-2">
             <ExplainPanel topic="data_quality" title="What to verify first" />
-            <SimulatedNote />
+            <DataNote />
           </div>
         </div>
       )}

@@ -1,10 +1,11 @@
 "use client";
 
+import { DataNote } from "@/components/mode";
 import Link from "next/link";
 import { useMemo } from "react";
 import { CoverageDots, StrategyMultiples } from "@/components/charts/charts";
 import { ExplainPanel } from "@/components/ops";
-import { EmptyState, ErrorState, Loading, PageHeader, Panel, SimulatedNote, cx } from "@/components/ui/primitives";
+import { EmptyState, ErrorState, Loading, PageHeader, Panel, cx } from "@/components/ui/primitives";
 import { useResource } from "@/lib/api";
 import { ago, strategyColor } from "@/lib/format";
 import type { Assessment, Line, Metrics, Run } from "@/lib/types";
@@ -91,7 +92,7 @@ export default function ImpactPage() {
             </Panel>
           </div>
           <ExplainPanel topic="comparison" runId={r.id} title="What the comparison shows" />
-          <SimulatedNote>Results describe the simulated pilot dataset. When supply exceeds need, all three strategies can reach full coverage; the differences then show up in distance and fairness.</SimulatedNote>
+          <DataNote>Results describe the simulated pilot dataset. When supply exceeds need, all three strategies can reach full coverage; the differences then show up in distance and fairness.</DataNote>
         </div>
       )}
     </>

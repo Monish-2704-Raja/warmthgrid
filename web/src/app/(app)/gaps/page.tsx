@@ -1,10 +1,11 @@
 "use client";
 
+import { DataNote } from "@/components/mode";
 import { ArrowDownUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import { GapBars, PriorityBars } from "@/components/charts/charts";
 import { ExplainPanel, FieldReportButton, SiteDetail } from "@/components/ops";
-import { Badge, ErrorState, Loading, PageHeader, Panel, ProvTag, SimulatedNote, cx } from "@/components/ui/primitives";
+import { Badge, ErrorState, Loading, PageHeader, Panel, ProvTag, cx } from "@/components/ui/primitives";
 import { useResource } from "@/lib/api";
 import { fmt, hoursLabel, kindLabel, tierTone } from "@/lib/format";
 import type { Assessment } from "@/lib/types";
@@ -24,7 +25,7 @@ export default function GapsPage() {
   return (
     <>
       <PageHeader title="Warmth gap radar"
-        lede={<>Expected people = latest headcount + scenario adjustment. Gap = expected people − blankets on site, never below zero.</>}
+        lede={<>Expected people = latest headcount + cold-night allowance (set in Settings). Gap = expected people − blankets on site, never below zero.</>}
         actions={data && <FieldReportButton sites={data.items} defaultSite={sel ?? undefined} />} />
       {!data ? <Loading rows={8} /> : (
         <div className="space-y-4">
@@ -79,7 +80,7 @@ export default function GapsPage() {
               <Panel title="Site detail">
                 {selected ? <SiteDetail a={selected} onClose={() => setSel(null)} /> : <p className="text-sm text-fg-muted">Select a site in the table to see how its gap and priority were calculated.</p>}
               </Panel>
-              <SimulatedNote />
+              <DataNote />
             </div>
           </div>
           <ExplainPanel topic="priorities" locationId={sel ?? undefined} title={selected ? `Why ${selected.name} scores ${selected.priority_score ?? "n/a"}` : "How priorities are set"} />

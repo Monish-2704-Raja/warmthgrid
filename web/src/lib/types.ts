@@ -34,8 +34,8 @@ export interface Assessment {
   name: string;
   kind: Kind;
   area: string;
-  lat: number;
-  lon: number;
+  lat: number | null; // null = not yet placed on the map (real sites)
+  lon: number | null;
   headcount: ValueP;
   scenario_adjustment: number | null;
   expected_people: number | null;
@@ -83,7 +83,7 @@ export interface Weather {
 }
 
 export interface Scenario {
-  id: "LIVE" | "A" | "B" | "C";
+  id: "REAL" | "LIVE" | "A" | "B" | "C";
   name: string;
   description: string;
   simulated_weather: boolean;
@@ -91,7 +91,10 @@ export interface Scenario {
   offline_locations: string[];
   stock_multipliers: Record<string, number>;
   headcount_multiplier: number;
+  real_data: boolean;
 }
+
+export type DataMode = "LIVE" | "DEMO";
 
 export interface Overview {
   scenario: Scenario;
@@ -109,6 +112,8 @@ export interface Overview {
   blankets_delivered: number;
   data_warnings: number;
   simulated_data: boolean;
+  mode: DataMode;
+  unplaced_locations: number;
 }
 
 export interface Line { source_id: string; destination_id: string; quantity: number; distance_km: number }
@@ -216,7 +221,7 @@ export interface Explanation {
 }
 
 export interface Location {
-  id: string; name: string; kind: Kind; area: string; lat: number; lon: number; capacity: number | null;
+  id: string; name: string; kind: Kind; area: string; lat: number | null; lon: number | null; capacity: number | null;
   stock: number; stock_verified: boolean; stock_counted_at: string | null; operational: boolean; version: number;
 }
 

@@ -65,6 +65,9 @@ def stock_value(loc: Location, obs: Observation | None, now: datetime, s: Operat
         age = _age_h(now, obs.observed_at)
         return ValueWithProvenance(value=loc.stock, provenance=classify_provenance(obs.verified, age, s),
                                    as_of=obs.observed_at, age_hours=age)
+    if loc.stock_counted_at is None:
+        # never counted: unknown, not zero (real shelters start here)
+        return ValueWithProvenance(value=None, provenance=Provenance.UNKNOWN, note="Blanket stock never counted")
     age = _age_h(now, loc.stock_counted_at)
     return ValueWithProvenance(value=math.floor(loc.stock * mult), provenance=classify_provenance(loc.stock_verified, age, s),
                                as_of=loc.stock_counted_at, age_hours=age, note=sim_note)
@@ -113,6 +116,11 @@ def assess(
         if offline:
             surplus = 0
             warnings.append("Location offline in this scenario — stock cannot be dispatched.")
+
+        placed = loc.lat is not None and loc.lon is not None
+        if not placed:
+            surplus = 0
+            warnings.append("No map position yet — excluded from optimisation until a coordinator sets one.")
 
         block = None
         if surplus > 0:

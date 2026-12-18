@@ -56,11 +56,12 @@ def weather(request: Request, refresh: bool = False, pf: Platform = Depends(plat
 
 @router.get("/scenarios")
 def scenarios(request: Request, pf: Platform = Depends(platform)):
-    return envelope(request, {"active": pf.scenario().id, "items": [s.model_dump() for s in SCENARIOS.values()]})
+    return envelope(request, {"active": pf.scenario().id, "mode": pf.mode(),
+                              "items": [s.model_dump() for s in SCENARIOS.values()]})
 
 
 class ScenarioSelect(BaseModel):
-    scenario_id: str = Field(pattern=r"^(LIVE|A|B|C)$")
+    scenario_id: str = Field(pattern=r"^(REAL|LIVE|A|B|C)$")
 
 
 @router.put("/scenario")
@@ -71,7 +72,19 @@ def set_scenario(request: Request, body: ScenarioSelect, p: Principal = Depends(
 
 @router.get("/locations")
 def locations(request: Request, pf: Platform = Depends(platform)):
-    return envelope(request, pf.repo.list_locations())
+    return envelope(request, pf.locations())
+
+
+class Position(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+@router.put("/locations/{loc_id}/position")
+def set_position(request: Request, body: Position, loc_id: str = Path(pattern=ID),
+                 if_match: str | None = Header(default=None), p: Principal = Depends(get_principal),
+                 pf: Platform = Depends(platform)):
+    return envelope(request, pf.set_position(p, loc_id, body.lat, body.lon, _version(if_match)))
 
 
 class StockCount(BaseModel):
@@ -101,7 +114,8 @@ def data_quality(request: Request, pf: Platform = Depends(platform)):
 @router.get("/observations")
 def observations(request: Request, location_id: str | None = Query(default=None, pattern=ID),
                  limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), pf: Platform = Depends(platform)):
-    items, meta = _page(pf.repo.list_observations(location_id), limit, offset)
+    ids = {x.id for x in pf.locations()}  # current mode only
+    items, meta = _page([o for o in pf.repo.list_observations(location_id) if o.location_id in ids], limit, offset)
     return envelope(request, items, **meta)
 
 
@@ -187,7 +201,7 @@ def runs(request: Request, limit: int = Query(20, ge=1, le=100), offset: int = Q
          pf: Platform = Depends(platform)):
     items, meta = _page([{"id": r.id, "created_at": r.created_at, "scenario_id": r.scenario_id, "solver": r.solver,
                           "solver_status": r.solver_status, "runtime_ms": r.runtime_ms, "metrics": r.optimised.metrics}
-                         for r in pf.repo.list_runs()], limit, offset)
+                         for r in pf.runs()], limit, offset)
     return envelope(request, items, **meta)
 
 
@@ -206,7 +220,7 @@ def create_dispatch(request: Request, body: DispatchCreate, p: Principal = Depen
 @router.get("/dispatches")
 def dispatches(request: Request, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
                pf: Platform = Depends(platform)):
-    items, meta = _page(pf.repo.list_plans(), limit, offset)
+    items, meta = _page(pf.plans(), limit, offset)
     return envelope(request, items, **meta)
 
 
@@ -253,7 +267,7 @@ def audit(request: Request, limit: int = Query(50, ge=1, le=200), offset: int = 
 @router.post("/explanations")
 def explain(request: Request, body: ExplanationRequest, pf: Platform = Depends(platform)):
     w, a = pf.assessments()
-    run = pf.repo.get_run(body.run_id) if body.run_id else next(iter(pf.repo.list_runs()), None)
+    run = pf.repo.get_run(body.run_id) if body.run_id else next(iter(pf.runs()), None)
     return envelope(request, agent.explain(get_settings(), body.topic, body.question, w, a, run, body.location_id))
 
 

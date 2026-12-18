@@ -81,6 +81,10 @@ Every headcount and stock value is wrapped as `{value, status, observed_at, sour
 
 `Expected = latest headcount + round(headcount × surge%)`. The surge comes from a configurable table by weather class and site kind (street 0 / 10 / 25 %, shelter 0 / 10 / 20 %). `Gap = max(0, Expected − blankets on site)`.
 
+## Live and demo data
+
+Each location, observation, run and plan carries `simulated`. The active scenario sets the mode: `REAL` is LIVE (only `simulated=false` records), every other scenario is DEMO (only the simulated pilot). `Platform.locations()`, `runs()` and `plans()` filter by mode; a record from the other mode returns 404, and a plan cannot be made from the other mode's run. Real shelters come from DUSIB through `SourceService.on_update` → `Platform.sync_dusib`; their stock is UNKNOWN until counted and they have no coordinates until a coordinator sets them (`PUT /v1/locations/{id}/position`, Delhi NCR bounds, audited). Sites without coordinates are left off the map and out of the MILP, with a reason. Restoring demo data keeps real records.
+
 ## Priority score (prototype)
 
 The score runs 0–100:

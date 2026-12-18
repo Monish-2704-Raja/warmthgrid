@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { cx } from "@/components/ui/primitives";
+import { useMode } from "@/components/mode";
 import { NAV } from "./nav";
 import { Topbar } from "./Topbar";
 import { Brand } from "./Brand";
@@ -60,9 +61,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <aside aria-label="Primary" className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-ink px-3 py-4 lg:flex">
           <div className="px-2.5 pb-5"><Brand /></div>
           <nav aria-label="Sections"><NavList /></nav>
-          <p className="mt-auto px-2.5 text-2xs leading-4 text-fg-faint">
-            Delhi pilot. Operational data is simulated.
-          </p>
+          <ModeFootnote />
         </aside>
 
         {open && (
@@ -92,5 +91,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </div>
     </MotionConfig>
+  );
+}
+
+function ModeFootnote() {
+  const mode = useMode();
+  if (!mode) return <p className="mt-auto" />;
+  return (
+    <p className="mt-auto px-2.5 text-2xs leading-4 text-fg-faint">
+      {mode === "LIVE" ? "Live data: real sources only. Unknown values stay unknown." : "Demo data: simulated Delhi pilot sites."}
+    </p>
   );
 }

@@ -43,8 +43,8 @@ class Location(BaseModel):
     name: str
     kind: LocationKind
     area: str
-    lat: float
-    lon: float
+    lat: float | None = None  # None = position not yet known (real sites until a coordinator places them)
+    lon: float | None = None
     capacity: int | None = None  # shelters only
     baseline_headcount: int | None = None  # documented prior estimate, used when no observation exists
     stock: int = 0  # blankets physically at this location
@@ -158,8 +158,8 @@ class Assessment(BaseModel):
     name: str
     kind: LocationKind
     area: str
-    lat: float
-    lon: float
+    lat: float | None
+    lon: float | None
     headcount: ValueWithProvenance
     scenario_adjustment: int | None
     expected_people: int | None

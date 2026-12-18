@@ -1,5 +1,9 @@
-"""Winter scenario simulator. LIVE uses the real Open-Meteo forecast and the
-current dataset; A/B/C overlay clearly-labelled simulated conditions."""
+"""Data modes and winter scenarios.
+
+REAL is the live-data mode: only real sources (Open-Meteo, SACHET, DUSIB shelters, real field reports and
+stock counts). Nothing simulated is shown and unknown values stay unknown.
+Every other scenario is DEMO mode on the simulated pilot dataset: LIVE applies the real forecast to the
+simulated sites; A/B/C overlay clearly-labelled simulated conditions."""
 from __future__ import annotations
 
 from pydantic import BaseModel
@@ -18,12 +22,19 @@ class Scenario(BaseModel):
     stock_multipliers: dict[str, float] = {}
     offline_locations: list[str] = []
     headcount_multiplier: float = 1.0
+    real_data: bool = False  # True only for REAL: real locations and records, never simulated ones
 
 
 SCENARIOS: dict[str, Scenario] = {
+    "REAL": Scenario(
+        id="REAL", name="Live data",
+        description="Real sources only: Open-Meteo forecast, SACHET alerts, DUSIB shelter occupancy and real field "
+                    "reports. Blanket stock is unknown until counted; sites need a map position before optimisation.",
+        simulated_weather=False, real_data=True,
+    ),
     "LIVE": Scenario(
-        id="LIVE", name="Live forecast",
-        description="Real Open-Meteo forecast for Delhi applied to the pilot dataset.",
+        id="LIVE", name="Real forecast, demo sites",
+        description="Real Open-Meteo forecast for Delhi applied to the simulated pilot dataset.",
         simulated_weather=False,
     ),
     "A": Scenario(
@@ -48,3 +59,7 @@ SCENARIOS: dict[str, Scenario] = {
 
 def get_scenario(scenario_id: str) -> Scenario:
     return SCENARIOS.get(scenario_id, SCENARIOS["LIVE"])
+
+
+def mode_of(scenario: Scenario) -> str:
+    return "LIVE" if scenario.real_data else "DEMO"
