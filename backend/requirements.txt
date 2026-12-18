@@ -6,6 +6,7 @@ pydantic-settings==2.16.4
 scipy==1.18.1
 numpy==2.5.5
 httpx==0.29.0
+defusedxml==0.7.1
 mangum==0.22.0
 boto3>=1.35
 strands-agents[ollama]==1.70.0

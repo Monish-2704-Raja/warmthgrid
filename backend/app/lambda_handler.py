@@ -4,7 +4,7 @@
 * ``workflow``  – agent-run worker. The API saves a run and invokes this
                   function asynchronously (runs outlast API Gateway's 30 s
                   limit). Only IAM principals with lambda:InvokeFunction can call it.
-* ``scheduled`` – EventBridge schedule: refresh the Open-Meteo forecast, store a
+* ``scheduled`` – EventBridge schedule: refresh every enabled source (Open-Meteo, SACHET, DUSIB), store a
                   situation snapshot in S3, and publish an SNS alert when the
                   night is classed SEVERE or new shortages appear.
 """
@@ -37,7 +37,8 @@ def scheduled(event, context):  # noqa: ARG001
 
     s = get_settings()
     pf = app.state.platform
-    pf.weather.live(force=True)
+    refreshes = app.state.sources.refresh_all("schedule")  # Open-Meteo, SACHET, DUSIB (if enabled)
+    pf.weather.live()
     overview = pf.overview()
     _, assessments = pf.assessments()
     snapshot = {"generated_at": datetime.now(timezone.utc).isoformat(), "overview": overview,
@@ -58,4 +59,6 @@ def scheduled(event, context):  # noqa: ARG001
                      f"{overview['shortage_locations']} sites short, {overview['people_without_blankets']} people "
                      f"without blankets (simulated pilot data). Review the dispatch plan in WarmthGrid."))
     log.info("scheduled refresh complete", extra={"snapshot_key": key, "severe": severe})
-    return {"ok": True, "snapshot_key": key, "severity": overview["weather"]["severity"]}
+    return {"ok": True, "snapshot_key": key, "severity": overview["weather"]["severity"],
+            "sources": [{"source": r.source_id, "outcome": r.outcome, "items": r.items, "error": r.error}
+                        for r in refreshes]}

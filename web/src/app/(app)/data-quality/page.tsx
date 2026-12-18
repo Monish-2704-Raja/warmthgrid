@@ -2,6 +2,7 @@
 
 import { BadgeCheck } from "lucide-react";
 import { ExplainPanel, FieldReportButton } from "@/components/ops";
+import { AlertsPanel, SourcesPanel } from "@/components/sources";
 import { Button, ErrorState, InlineError, Loading, PageHeader, Panel, ProvTag, SimulatedNote, cx } from "@/components/ui/primitives";
 import { api, useMutation, useResource, useRole } from "@/lib/api";
 import { ago, hoursLabel, kindLabel } from "@/lib/format";
@@ -59,6 +60,9 @@ export default function DataQualityPage() {
               <p className="mt-3 text-xs">{data.weather.last_error ? <span className="text-amber">Weather feed degraded: {data.weather.last_error}</span> : <span className="text-emerald-strong">Weather feed healthy</span>}</p>
             </Panel>
           </div>
+
+          <SourcesPanel />
+          <AlertsPanel />
 
           <Panel title={`Field reports awaiting verification (${data.unverified_reports.length})`} bodyClassName="p-0">
             {data.unverified_reports.length === 0 ? <p className="p-4 text-sm text-fg-muted">All field reports are verified.</p> : (

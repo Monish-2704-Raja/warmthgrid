@@ -1,0 +1,20 @@
+# Accepted Trivy findings, each with a reason and a review date. Revisit before any real AWS deployment.
+misconfigurations:
+  - id: DS-0002
+    paths: ["backend/Dockerfile.lambda"]
+    statement: >-
+      AWS Lambda runs function code as an unprivileged sandbox user regardless of the image USER;
+      the image is only ever run by Lambda or SAM local. The web Dockerfile runs as a non-root user.
+    expired_at: 2027-03-31
+  - id: AWS-0132
+    paths: ["infra/template.yaml"]
+    statement: >-
+      Snapshot bucket uses SSE-S3 (AES-256) with public access blocked. A customer-managed KMS key adds
+      a monthly cost; switch to SSE-KMS with a CMK before a production deployment.
+    expired_at: 2027-03-31
+  - id: AWS-0136
+    paths: ["infra/template.yaml"]
+    statement: >-
+      Alert topic is encrypted with the AWS-managed SNS key (alias/aws/sns). Use a customer-managed key
+      before a production deployment.
+    expired_at: 2027-03-31

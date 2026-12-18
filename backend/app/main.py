@@ -18,8 +18,13 @@ from app.api.auth_routes import router as auth_router
 from app.api.message_routes import router as message_router
 from app.api.deps import ActionRequired, Unauthenticated, configure_logging, envelope
 from app.api.routes import router
+from app.api.source_routes import router as source_router
 from app.config import Settings, get_settings
 from app.data.seed import build_seed
+from app.connectors.dusib import DusibConnector
+from app.connectors.open_meteo import OpenMeteoConnector
+from app.connectors.sachet import SachetConnector
+from app.connectors.service import SourceService
 from app.engines.weather import WeatherService
 from app.domain.models import Role
 from app.services.auth import AuthError, AuthService, PolicyError, RateLimited
@@ -106,6 +111,10 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
     from app.agents.workflow import WorkflowEngine
 
     app.state.workflows = WorkflowEngine(app.state.platform, s)
+    app.state.sources = SourceService(app.state.platform.repo, [
+        OpenMeteoConnector(s, app.state.platform.weather), SachetConnector(s), DusibConnector(s)])
+    if s.local_source_timer and s.env == "local":
+        app.state.source_timer = app.state.sources.start_local_timer()
     app.state.auth = AuthService(s, auth_store or build_auth_store(s), app.state.platform.repo)
     app.state.messaging = MessagingService(message_store or build_message_store(s), app.state.platform.audit)
     app.state.messaging.ensure_defaults()
@@ -225,6 +234,7 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
     app.include_router(auth_router)
     app.include_router(message_router)
     app.include_router(router)
+    app.include_router(source_router)
     return app
 
 

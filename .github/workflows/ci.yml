@@ -49,8 +49,8 @@ jobs:
       - run: pip install pip-audit bandit && pip-audit -r backend/requirements.txt
       - run: bandit -q -r backend/app -ll
       - run: cd web && npm ci && npm audit --omit=dev --audit-level=high
-      - uses: aquasecurity/trivy-action@0.28.0
-        with: { scan-type: config, scan-ref: ., severity: "HIGH,CRITICAL", exit-code: "1" }
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with: { scan-type: config, scan-ref: ., severity: "HIGH,CRITICAL", exit-code: "1", trivyignores: .trivyignore.yaml }
 
   sam:
     runs-on: ubuntu-latest
@@ -71,4 +71,4 @@ jobs:
         with: { node-version: 22 }
       - run: pip install -r backend/requirements.txt -r backend/requirements-dev.txt
       - run: cd web && npm ci && npx playwright install --with-deps chromium
-      - run: cd web && npm run build && npm run test:e2e
+      - run: cd web && NEXT_DIST_DIR=.next-e2e npm run build && npm run test:e2e  # same dist dir the Playwright web server starts from

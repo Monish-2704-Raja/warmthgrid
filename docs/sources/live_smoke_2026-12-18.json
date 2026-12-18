@@ -1,0 +1,70 @@
+{
+ "run": "live smoke test, 2 refresh cycles 60 s apart",
+ "results": [
+  {
+   "cycle": 1,
+   "source": "open-meteo",
+   "ok": true,
+   "outcome": "updated",
+   "items": 1,
+   "source_time": "2026-12-18T08:15:00+05:30",
+   "started_at": "2026-12-18T02:56:49.774267+00:00",
+   "seconds": 0.7,
+   "error": null,
+   "feed_items": null,
+   "unchecked_items": null,
+   "new_files_fetched": null,
+   "tonight_min_c": 9.0,
+   "severity": "COLD"
+  },
+  {
+   "cycle": 1,
+   "source": "sachet",
+   "ok": true,
+   "outcome": "updated",
+   "items": 0,
+   "source_time": "2026-12-18T02:25:10+00:00",
+   "started_at": "2026-12-18T02:56:50.456072+00:00",
+   "seconds": 44.1,
+   "error": null,
+   "feed_items": 100,
+   "unchecked_items": 0,
+   "new_files_fetched": 100,
+   "tonight_min_c": null,
+   "severity": null
+  },
+  {
+   "cycle": 2,
+   "source": "open-meteo",
+   "ok": true,
+   "outcome": "updated",
+   "items": 1,
+   "source_time": "2026-12-18T08:15:00+05:30",
+   "started_at": "2026-12-18T02:58:34.593771+00:00",
+   "seconds": 0.7,
+   "error": null,
+   "feed_items": null,
+   "unchecked_items": null,
+   "new_files_fetched": null,
+   "tonight_min_c": 9.0,
+   "severity": "COLD"
+  },
+  {
+   "cycle": 2,
+   "source": "sachet",
+   "ok": true,
+   "outcome": "updated",
+   "items": 0,
+   "source_time": "2026-12-18T02:25:10+00:00",
+   "started_at": "2026-12-18T02:58:35.268381+00:00",
+   "seconds": 0.2,
+   "error": null,
+   "feed_items": 100,
+   "unchecked_items": 0,
+   "new_files_fetched": 0,
+   "tonight_min_c": null,
+   "severity": null
+  }
+ ],
+ "delhi_alerts": []
+}

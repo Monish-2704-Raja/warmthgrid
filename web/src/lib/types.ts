@@ -268,3 +268,25 @@ export interface AgentEvent {
   provider: string; model: string | null; tool: string | null; attempt: number; input_ref: string | null;
   output: unknown; duration_ms: number | null; error: string | null; validation: Record<string, unknown> | null;
 }
+
+// ---------------------------------------------------------------- external sources
+export type SourceStatus = "HEALTHY" | "DEGRADED" | "STALE" | "FAILING" | "DISABLED" | "NEVER_RUN";
+export interface SourceRefresh {
+  id: string; source_id: string; trigger: string; started_at: string; finished_at: string; ok: boolean;
+  outcome: "updated" | "not_modified" | "error" | "disabled"; http_status: number | null; attempts: number;
+  items: number | null; source_time: string | null; error: string | null; actor: string | null;
+}
+export interface SourceHealth {
+  id: string; name: string; publisher: string; url: string; kind: string; schedule_s: number; max_age_s: number;
+  terms: string; enabled: boolean; disabled_reason: string | null; status: SourceStatus; provenance: Provenance;
+  fetched_at: string | null; source_time: string | null; age_s: number | null; last_error: string | null;
+  consecutive_failures: number; last_refresh: SourceRefresh | null;
+}
+export interface DelhiAlert {
+  identifier: string; sender: string; sent: string; event: string; kind: string; relevance: "cold" | "related" | "other";
+  severity: string; urgency: string; certainty: string; headline: string; instruction: string; areas: string[];
+  effective: string | null; expires: string | null; active: boolean;
+}
+export interface AlertsResponse {
+  alerts: DelhiAlert[]; source: SourceHealth; checked_feed_items: number | null; unchecked_items: number | null;
+}

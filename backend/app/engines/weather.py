@@ -169,6 +169,13 @@ class WeatherService:
                 client.close()
         raise RuntimeError(f"Open-Meteo unavailable: {last_exc}")
 
+    def ingest(self, snap: WeatherSnapshot) -> None:
+        """Accept a forecast fetched by the Open-Meteo connector (scheduled refresh)."""
+        with self._lock:
+            self._cache = (time.time(), snap)
+            self._last_good = snap
+            self.last_error = None
+
     def live(self, force: bool = False) -> WeatherSnapshot:
         now = datetime.now(timezone.utc)
         with self._lock:

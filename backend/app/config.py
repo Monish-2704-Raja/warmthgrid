@@ -65,6 +65,14 @@ class Settings(BaseSettings):
     weather_retries: int = 2
     weather_cache_ttl_s: int = 900
     weather_offline: bool = False  # force the bundled reference snapshot (tests / no network)
+    # external sources (connectors). DUSIB stays off until reuse of its data is approved.
+    sachet_enabled: bool = True
+    sachet_max_cap_fetches: int = Field(default=120, ge=1, le=200)  # alert files per refresh (each fetched once)
+    sachet_request_gap_s: float = Field(default=0.25, ge=0, le=5)    # politeness gap between alert-file requests
+    dusib_enabled: bool = False
+    # local development only: a background loop that refreshes due sources (recorded as "local_timer").
+    # In AWS the EventBridge schedule invokes the scheduled Lambda instead.
+    local_source_timer: bool = False
 
     # agents / models
     # model_provider picks where language models run:

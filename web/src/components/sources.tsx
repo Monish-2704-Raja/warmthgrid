@@ -1,0 +1,122 @@
+"use client";
+
+import { RefreshCw } from "lucide-react";
+import { Badge, Button, InlineError, Loading, Panel, ProvTag } from "@/components/ui/primitives";
+import { api, invalidate, useMutation, useResource, useRole } from "@/lib/api";
+import { ago } from "@/lib/format";
+import type { AlertsResponse, DelhiAlert, SourceHealth, SourceStatus } from "@/lib/types";
+
+const statusTone: Record<SourceStatus, "ok" | "warn" | "crit" | "muted"> = {
+  HEALTHY: "ok", DEGRADED: "warn", STALE: "warn", FAILING: "crit", DISABLED: "muted", NEVER_RUN: "muted",
+};
+const statusLabel: Record<SourceStatus, string> = {
+  HEALTHY: "Healthy", DEGRADED: "Degraded", STALE: "Stale", FAILING: "Failing", DISABLED: "Off", NEVER_RUN: "Not yet run",
+};
+
+function every(s: number) {
+  return s >= 3600 ? `every ${Math.round(s / 3600)} h` : `every ${Math.round(s / 60)} min`;
+}
+
+function RefreshButton({ src }: { src: SourceHealth }) {
+  const role = useRole();
+  const m = useMutation(() => api(`/v1/sources/${src.id}/refresh`, { method: "POST" }).then(() => invalidate()));
+  const allowed = role === "coordinator" || role === "admin";
+  return (
+    <div className="text-right">
+      <Button size="sm" onClick={() => m.run()} pending={m.pending} disabled={!allowed || !src.enabled}
+        title={!allowed ? "Coordinator only" : !src.enabled ? src.disabled_reason ?? "Off" : `Refresh ${src.name} now`}>
+        <RefreshCw aria-hidden className="size-3.5" />Refresh
+      </Button>
+      <InlineError error={m.error} />
+    </div>
+  );
+}
+
+export function SourcesPanel() {
+  const { data } = useResource<SourceHealth[]>("/v1/sources");
+  return (
+    <Panel title="External sources" description="Every refresh is recorded. A failed refresh never makes old data look current." bodyClassName="relative overflow-x-auto p-0">
+      {!data ? <div className="p-4"><Loading rows={3} /></div> : (
+        <table className="w-full min-w-[760px] text-sm">
+          <caption className="sr-only">Health, provenance and last refresh of each external source</caption>
+          <thead className="text-left text-xs text-fg-muted">
+            <tr className="border-b border-line">
+              <th className="px-4 py-2 font-normal">Source</th><th className="px-3 py-2 font-normal">Status</th>
+              <th className="px-3 py-2 font-normal">Data</th><th className="px-3 py-2 font-normal">Last refresh</th>
+              <th className="px-4 py-2 font-normal"><span className="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((s) => (
+              <tr key={s.id} className="border-b border-line align-top last:border-0">
+                <td className="px-4 py-2.5">
+                  <a href={s.url} target="_blank" rel="noreferrer noopener" className="underline decoration-line-strong underline-offset-2 hover:decoration-fg-muted">{s.name}</a>
+                  <span className="block text-xs text-fg-muted">{s.publisher}</span>
+                  <span className="block pt-0.5 text-2xs text-fg-faint">{s.terms}</span>
+                </td>
+                <td className="px-3 py-2.5">
+                  <Badge tone={statusTone[s.status]}>{statusLabel[s.status]}</Badge>
+                  <span className="block pt-1 text-2xs text-fg-faint">{s.enabled ? every(s.schedule_s) : s.disabled_reason}</span>
+                </td>
+                <td className="px-3 py-2.5">
+                  <ProvTag p={s.provenance} />
+                  <span className="block pt-1 text-2xs text-fg-faint">{s.fetched_at ? `fetched ${ago(s.fetched_at)}` : "never fetched"}</span>
+                  {s.source_time && <span className="block text-2xs text-fg-faint">source time {ago(s.source_time)}</span>}
+                </td>
+                <td className="px-3 py-2.5 text-xs">
+                  {s.last_refresh ? (
+                    <>
+                      <span className={s.last_refresh.ok ? "text-fg" : "text-amber"}>{s.last_refresh.outcome === "updated" ? "Updated" : s.last_refresh.outcome === "error" ? "Failed" : s.last_refresh.outcome === "disabled" ? "Skipped (off)" : "Unchanged"}</span>
+                      <span className="text-fg-muted">, {ago(s.last_refresh.started_at)}{s.last_refresh.items !== null ? `, ${s.last_refresh.items} ${s.last_refresh.items === 1 ? "item" : "items"}` : ""}</span>
+                      {s.last_error && <span className="block pt-0.5 text-amber">{s.last_error}</span>}
+                    </>
+                  ) : <span className="text-fg-muted">None yet</span>}
+                </td>
+                <td className="px-4 py-2.5"><RefreshButton src={s} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Panel>
+  );
+}
+
+const relevanceLabel: Record<DelhiAlert["relevance"], string> = { cold: "Cold warning", related: "Related", other: "Other hazard" };
+
+export function AlertsPanel() {
+  const { data } = useResource<AlertsResponse>("/v1/alerts");
+  const live = data?.alerts.filter((a) => a.active) ?? [];
+  return (
+    <Panel title="Official alerts for Delhi" description="NDMA SACHET (CAP). Only alerts whose own area is Delhi; the type comes from the alert, never guessed.">
+      {!data ? <Loading rows={2} /> : (
+        <>
+          <p className="mb-3 flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+            <ProvTag p={data.source.provenance} />
+            {data.source.fetched_at ? `Checked ${ago(data.source.fetched_at)}` : "Not checked yet"}
+            {data.checked_feed_items !== null && `, ${data.checked_feed_items} national alerts read`}
+            {data.unchecked_items ? <span className="text-amber">, {data.unchecked_items} not read yet</span> : null}
+          </p>
+          {data.alerts.length === 0 ? (
+            <p className="text-sm text-fg-muted">{data.source.fetched_at ? "No current SACHET alert names Delhi." : "No data: the alert source has not been refreshed."}</p>
+          ) : (
+            <ul className="space-y-3">
+              {data.alerts.map((a) => (
+                <li key={a.identifier} className="border-b border-line pb-3 last:border-0 last:pb-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={a.relevance === "cold" ? "crit" : a.relevance === "related" ? "warn" : "muted"}>{relevanceLabel[a.relevance]}</Badge>
+                    <span className="text-sm">{a.event}</span>
+                    {!a.active && <Badge>Expired</Badge>}
+                  </div>
+                  <p className="mt-1 text-sm text-fg-muted">{a.headline}</p>
+                  <p className="mt-0.5 text-2xs text-fg-faint">{a.sender}, sent {ago(a.sent)}{a.expires ? `, until ${new Date(a.expires).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}` : ""}. {a.areas.join("; ")}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+          {live.length > 0 && <p className="mt-3 text-2xs text-fg-faint">{live.length} active now.</p>}
+        </>
+      )}
+    </Panel>
+  );
+}

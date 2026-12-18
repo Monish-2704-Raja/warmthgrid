@@ -28,6 +28,9 @@ class ConflictError(Exception):
     pass
 
 
+from app.connectors.base import SourceRefresh, SourceState  # noqa: E402
+
+
 class NotFoundError(Exception):
     pass
 
@@ -95,6 +98,16 @@ class Repository(ABC):
     @abstractmethod
     def list_agent_events(self, wf_id: str) -> list[AgentEvent]: ...
 
+    # external sources: append-only refresh history plus the last good payload per source
+    @abstractmethod
+    def add_source_refresh(self, rec: SourceRefresh) -> None: ...
+    @abstractmethod
+    def list_source_refreshes(self, source_id: str, limit: int = 50) -> list[SourceRefresh]: ...
+    @abstractmethod
+    def get_source_state(self, source_id: str) -> SourceState | None: ...
+    @abstractmethod
+    def put_source_state(self, state: SourceState) -> None: ...
+
     @abstractmethod
     def reset(self, locations: list[Location], observations: list[Observation]) -> None: ...
 
@@ -114,6 +127,8 @@ class MemoryRepository(Repository):
         self.idem: dict[str, dict] = {}
         self.workflows: dict[str, Workflow] = {}
         self.agent_events: dict[str, list[AgentEvent]] = {}
+        self.source_refreshes: dict[str, list[SourceRefresh]] = {}
+        self.source_states: dict[str, SourceState] = {}
         if state_file and os.path.exists(state_file):
             self._load()
 
@@ -131,6 +146,8 @@ class MemoryRepository(Repository):
             "audit": [x.model_dump(mode="json") for x in self.audit[-2000:]],
             "workflows": [x.model_dump(mode="json") for x in self.workflows.values()],
             "agent_events": {k: [e.model_dump(mode="json") for e in v] for k, v in self.agent_events.items()},
+            "source_refreshes": {k: [r.model_dump(mode="json") for r in v] for k, v in self.source_refreshes.items()},
+            "source_states": {k: v.model_dump(mode="json") for k, v in self.source_states.items()},
         }
         tmp = self._file + ".tmp"
         with open(tmp, "w") as f:
@@ -149,6 +166,8 @@ class MemoryRepository(Repository):
         self.audit = [AuditEvent(**x) for x in doc["audit"]]
         self.workflows = {x["id"]: Workflow(**x) for x in doc.get("workflows", [])}
         self.agent_events = {k: [AgentEvent(**e) for e in v] for k, v in doc.get("agent_events", {}).items()}
+        self.source_refreshes = {k: [SourceRefresh(**r) for r in v] for k, v in doc.get("source_refreshes", {}).items()}
+        self.source_states = {k: SourceState(**v) for k, v in doc.get("source_states", {}).items()}
 
     def is_empty(self) -> bool:
         return not self.locations
@@ -322,6 +341,30 @@ class MemoryRepository(Repository):
         with self._lock:
             return sorted(self.agent_events.get(wf_id, []), key=lambda e: e.seq)
 
+    # -- external sources (kept across data resets)
+    _SRC_KEEP = 500
+
+    def add_source_refresh(self, rec):
+        with self._lock:
+            lst = self.source_refreshes.setdefault(rec.source_id, [])
+            lst.append(rec)
+            del lst[:-self._SRC_KEEP]
+            self._save()
+
+    def list_source_refreshes(self, source_id, limit=50):
+        with self._lock:
+            return sorted(self.source_refreshes.get(source_id, []), key=lambda r: r.started_at, reverse=True)[:limit]
+
+    def get_source_state(self, source_id):
+        with self._lock:
+            st = self.source_states.get(source_id)
+            return st.model_copy(deep=True) if st else None
+
+    def put_source_state(self, state):
+        with self._lock:
+            self.source_states[state.source_id] = state.model_copy(deep=True)
+            self._save()
+
     def reset(self, locations, observations):
         with self._lock:
             self.locations = {x.id: x for x in locations}
@@ -345,6 +388,8 @@ class DynamoRepository(Repository):
     PLAN          <plan_id>            DispatchPlan        (version-conditional)
     WF            <workflow_id>        agent Workflow
     WFEV#<wf_id>  <seq>                AgentEvent          (append-only, write-once)
+    SRC#<source>  <ts>#<refresh_id>    SourceRefresh       (append-only, write-once)
+    SRCSTATE      <source>             SourceState         (last good payload + failure count)
     AUDIT#<date>  <ts>#<event_id>      AuditEvent          (append-only)
     IDEM          <key>                idempotency record  (TTL attribute ``expires``)
     """
@@ -529,6 +574,21 @@ class DynamoRepository(Repository):
 
     def list_agent_events(self, wf_id):
         return [AgentEvent(**d) for d in self._query(f"WFEV#{wf_id}")]
+
+    # -- external sources (PK SRC#<id> / SRCSTATE)
+    def add_source_refresh(self, rec):
+        self._put(f"SRC#{rec.source_id}", f"{rec.started_at.isoformat()}#{rec.id}", rec.model_dump(mode="json"),
+                  must_not_exist=True)
+
+    def list_source_refreshes(self, source_id, limit=50):
+        return [SourceRefresh(**d) for d in self._query(f"SRC#{source_id}", forward=False, limit=limit)[:limit]]
+
+    def get_source_state(self, source_id):
+        d = self._get("SRCSTATE", source_id)
+        return SourceState(**d) if d else None
+
+    def put_source_state(self, state):
+        self._put("SRCSTATE", state.source_id, state.model_dump(mode="json"))
 
     def reset(self, locations, observations):
         for pk in ("LOC", "OBS", "RUN", "PLAN", "IDEM", "CFG"):

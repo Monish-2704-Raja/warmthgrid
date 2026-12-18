@@ -1,6 +1,6 @@
 # WarmthGrid status
 
-Branch `agentic-upgrade`. Product background: `docs/HANDOFF_REPORT.md` (pre-agent); current design: README, ARCHITECTURE.
+Branch `stage-completion` (from agentic-upgrade c4703a9). Product background: `docs/HANDOFF_REPORT.md` (pre-agent); current design: README, ARCHITECTURE.
 
 ## Eligibility
 - Team confirmed (17 Dec 2026): project first started after 8 AM IST, 17 Dec 2026 (Winter Hacks opening).
@@ -23,33 +23,32 @@ Branch `agentic-upgrade`. Product background: `docs/HANDOFF_REPORT.md` (pre-agen
   - Recommendation = best worst-case severity-weighted coverage among solved plans; every level where another plan does better is listed.
   - Results (worst-case SWC, recommended vs nearest / proportional): LIVE 91.5 vs 84.9 / 84.9; B 73.5 vs 69.0 / 71.3; C 63.9 vs 59.7 / 62.4. Only plans feasible at today's estimate are recommended (fix 17 Dec: C's low-demand plan over-drew S1/S5 and every C run was rejected).
   - Where it does not win: LIVE pick (high-demand plan) scores 97.8% at base vs 100% for the base, nearest and proportional plans; it moves more blanket-km (1606.5 vs 1334.4).
-
 - P0.4 Agent Command Centre (17 Dec):
   - `web/src/app/(app)/command/page.tsx` + `components/agents/parts.tsx`: history, 4-step status, checks, low/base/high table, full event log; polls only while a run is going. Built only from stored workflows and events.
   - `POST /v1/agent/workflows/{id}/propose`: only verified runs; re-checks the plan against current stock first; one plan per run. Approval reuses the existing dispatch approve (human, If-Match, idempotency key).
   - `create_plan` now refuses any run the Verifier rejected, through every route.
-
 - P0.5 changed (17 Dec): no AWS account (signup asked for a payment commitment). Local AWS open-source path instead:
   - SAM CLI 1.175 builds the 3 Lambda images and runs them with `sam local` (start-api, start-lambda, invoke); Docker 29.10.
   - DynamoDB Local 2.6 (`infra/local/docker-compose.yml`, port 8010); `WG_DYNAMODB_ENDPOINT` / `WG_LAMBDA_ENDPOINT` are refused when WG_ENV=aws.
   - `infra/local/up.sh` + `make_local_template.py` write a git-ignored local template (fresh key); deployable template unchanged.
   - Fixed for AWS: Lambda would not start (provider defaulted to ollama); agent runs now go to a worker Lambda (API Gateway 30 s).
-
 - P0.6 in progress (17 Dec): scans clean (Bandit 0 med/high; pip-audit, npm audit 0; cfn-lint clean; gitleaks: 1 test-only key in 5c7c89c, now random per run, allowlisted). CI adds Bandit + gitleaks. Compose stack (private API, internal key) built and signed in for real. 25 agent eval cases (`backend/evals`, in pytest deterministic). Docs: security review, write-up (AI tools incl. Claude) rewritten.
 
+- Stage 2 live data (18 Dec): connector framework (`app/connectors/`, refresh history, health, provenance), Open-Meteo + SACHET live, DUSIB built but off pending reuse approval; `/v1/sources`, `/v1/alerts`, `/v1/shelter-occupancy`; Data Quality page shows sources and Delhi alerts. Details: `docs/DATA_SOURCES.md`.
+- CI fixed (18 Dec): e2e built to the wrong folder; Trivy action pin did not exist (now v0.36.0, 3 findings accepted in `.trivyignore.yaml` with reasons).
+
 ## Test evidence (17 Dec)
-- Latest: Pytest 167 (165 + 2 on DynamoDB Local) incl. 25 eval cases; Playwright + axe 45; tsc, ESLint clean.
+- Latest (18 Dec): Pytest 190 + 2 skipped (DynamoDB Local) incl. 25 source tests; Playwright + axe 45; tsc, ESLint, Trivy clean.
 - Qwen eval (18 Dec): 25/25 (2 re-scored after harness wording fixes), schema valid 100%, median 67 s; `docs/evals/`.
 - Local Lambda run WF-6E3B093646: ApiFunction -> async invoke -> WorkflowFunction (sam local start-lambda, 202) -> 4 Strands agents on Qwen via Ollama, 85.6 s, verified with warnings, 31 events in DynamoDB Local; shown on /command (web on SAM, port 3002). ScheduledFunction invoked: forecast refresh 1.3 s (S3/SNS not exercised).
 - Real Qwen runs, scenarios LIVE/B/C: all 4 agents on the model, ~65 s, plan checks pass; a wrong number (134.9 vs 133.9 km) was flagged. Checks do not catch contradictory reasoning or wrong comparisons.
 - Benchmark `docs/benchmarks/ollama-qwen3-4b-instruct.json` (5 tasks x 3, real calls): pass 93.3%, tool calls 100%, schema valid 100%, median 2.3 s.
 
 ## Next
-- P0.6: video (team records), public repo (needs URL + approval), final secrets scan before publishing.
-- P1 live data connectors (SACHET, DUSIB) after terms/robots checks.
+- Stage 3+: LIVE/DEMO separation, LocalStack (S3/SNS/EventBridge), Cedar, 8+ eval cases, rate limiter, backup/restore.
 
 ## Blockers (need the team)
-- Empty GitHub repo URL and approval to push/publish; video recording.
+- DUSIB reuse approval; push approval for stage-completion; video recording.
 
 ## Decisions
 - Models never set quantities, change stock or approve; the MILP decides, a human approves.
