@@ -261,7 +261,7 @@ export interface DataQuality {
 // ----------------------------------------------------------------- agent workflows
 export type AgentName = "supervisor" | "field_intelligence" | "optimiser" | "verifier";
 export type WorkflowStatus = "running" | "verified" | "verified_with_warnings" | "rejected" | "failed" | "cancelled";
-export interface WfCheck { id: string; label: string; scope: "plan" | "data" | "explanation"; passed: boolean; severity: "error" | "warning"; detail: string }
+export interface WfCheck { id: string; label: string; scope: "plan" | "data" | "explanation" | "resource"; passed: boolean; severity: "error" | "warning"; detail: string }
 export interface WfStep { step: AgentName; status: "ok" | "fallback" | "failed" | "skipped" | "cancelled"; mode: "model" | "deterministic"; attempts: number; duration_ms: number; fallback_reason: string | null; output: Record<string, unknown> | null }
 export interface RobustOutcome { people_expected: number; people_covered: number; people_uncovered: number; severity_weighted_coverage_pct: number; min_coverage_pct: number; shortage_sites: number; sources_left_short: number }
 export interface RobustCandidate { id: string; label: string; kind: string; solved_at: string; run_id: string | null; dispatchable: boolean; blankets_moved: number; blanket_km: number; routes: number; outcomes: Record<"low" | "base" | "high", RobustOutcome>; worst_swc_pct: number; worst_level: string; worst_people_uncovered: number; max_regret_pct: number }

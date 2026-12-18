@@ -254,7 +254,7 @@ def explanation_checks(texts: dict[str, str], summary: OptimiserSummary | None, 
 
 
 def verdict_of(checks: list[Check]) -> tuple[Verdict, bool]:
-    plan_error = any(not c.passed and c.severity == "error" and c.scope == "plan" for c in checks)
+    plan_error = any(not c.passed and c.severity == "error" and c.scope in ("plan", "resource") for c in checks)
     expl_error = any(not c.passed and c.severity == "error" and c.scope == "explanation" for c in checks)
     if plan_error:
         return "reject", not expl_error
@@ -266,3 +266,102 @@ def verdict_of(checks: list[Check]) -> tuple[Verdict, bool]:
 def build_report(checks: list[Check]) -> VerificationReport:
     v, reliable = verdict_of(checks)
     return VerificationReport(verdict=v, checks=checks, explanation_reliable=reliable)
+
+
+# ----------------------------------------------------------------- multi-resource checks
+_MOVE_CLAIM = re.compile(
+    r"\b((?:jackets|blankets|mats|socks|caps|gloves|shawls|items|stock|thermals?)\s+(?:has|have|was|were)\s+been\s+"
+    r"(?:moved|transferred|reserved|received|issued)|(?:the\s+)?coordinator\s+(?:has\s+)?approved|"
+    r"(?:has|have)\s+been\s+reserved|human\s+approval\s+(?:was\s+)?(?:given|granted|obtained))\b", re.I)
+
+
+def resource_checks(mrun, reqs, stock, plans, confirmations: dict[tuple[str, str], int], scenario_id: str,
+                    now: datetime | None = None) -> list[Check]:
+    """Deterministic checks of a multi-resource run against current requirements and of the ledger itself.
+
+    ``reqs`` are current ResourceRequirements; ``stock`` current StockRecords; ``plans`` dispatch plans;
+    ``confirmations`` counts delivery.confirmed audit events per (plan_id, line_id)."""
+    now = now or datetime.now(timezone.utc)
+    checks: list[Check] = []
+    if mrun is not None:
+        lines = mrun.optimised.lines
+        by = {(q.location_id, q.resource_id): q for q in reqs}
+        bad_q = [ln for ln in lines if ln.quantity <= 0 or int(ln.quantity) != ln.quantity]
+        checks.append(_c("mr_quantities_valid", "Every multi-resource quantity is a positive whole number", "resource",
+                         not bad_q, f"{len(bad_q)} invalid line(s)" if bad_q else f"{len(lines)} lines checked"))
+        out: dict = defaultdict(int)
+        inn: dict = defaultdict(int)
+        for ln in lines:
+            out[(ln.source_id, ln.resource_id)] += ln.quantity
+            inn[(ln.destination_id, ln.resource_id)] += ln.quantity
+        mismatch = []
+        for ln in lines:
+            d, s_ = by.get((ln.destination_id, ln.resource_id)), by.get((ln.source_id, ln.resource_id))
+            if d is None or s_ is None or not (d.net_shortage or 0) > 0 or s_.surplus <= 0:
+                other = [r for (loc, r), q in by.items() if loc == ln.destination_id and (q.net_shortage or 0) > 0]
+                mismatch.append(f"{ln.source_id}→{ln.destination_id} {ln.resource_id}"
+                                + (f" (destination is short of {', '.join(other[:3])} instead)" if other else ""))
+        checks.append(_c("mr_no_substitution", "Each line moves the same resource the destination is short of, from a "
+                         "source holding surplus of that resource", "resource", not mismatch,
+                         "; ".join(mismatch[:6]) or "every line matches resource to resource"))
+        over_s = [f"{k[0]}/{k[1]}: {v} > {by[k].surplus if k in by else 'missing'}"
+                  for k, v in out.items() if k not in by or v > by[k].surplus or not by[k].surplus_eligible]
+        checks.append(_c("mr_supply_current", "Sources still hold the verified, unreserved stock each line uses",
+                         "resource", not over_s, "; ".join(over_s[:6]) or f"{len(out)} source-resource pairs covered"))
+        stale_src = [f"{k[0]}/{k[1]} {by[k].state}" for k in out if k in by and by[k].state in ("STALE", "UNKNOWN")]
+        checks.append(_c("mr_no_stale_source", "No allocation from stale or unknown stock", "resource", not stale_src,
+                         ", ".join(stale_src) or "all sources current"))
+        over_d = [f"{k[0]}/{k[1]}: {v} > {by[k].net_shortage if k in by else 'missing'}"
+                  for k, v in inn.items() if k not in by or by[k].net_shortage is None or v > by[k].net_shortage]
+        checks.append(_c("mr_demand_current", "No site receives more of a resource than its current net shortage",
+                         "resource", not over_d, "; ".join(over_d[:6]) or f"{len(inn)} destination-resource pairs"))
+        honest = not (mrun.fallback_used and mrun.solver_status.startswith("optimal")) and \
+            (not mrun.fairness_relaxed or "relaxed" in mrun.solver_status)
+        checks.append(_c("mr_solver_honest", "Solver status is honest: no fallback called optimal, relaxed fairness "
+                         "declared", "resource", honest, f"status '{mrun.solver_status}', fallback {mrun.fallback_used}, "
+                         f"{len(mrun.fairness_relaxed)} floor(s) relaxed"))
+        age = (now - mrun.created_at).total_seconds() / 60
+        checks.append(_c("mr_run_current", "The multi-resource run is for the current scenario and under 30 minutes "
+                         "old", "resource", mrun.scenario_id == scenario_id and age <= _MAX_RUN_AGE_MIN,
+                         f"scenario {mrun.scenario_id} vs {scenario_id}; {age:.0f} min old"))
+        used = set(mrun.resources)
+        unk = sorted({f"{q.location_id}/{q.resource_id}" for q in reqs
+                      if q.resource_id in used and q.state in ("UNKNOWN", "STALE")})
+        checks.append(_c("mr_unknown_stale_inputs", "No unknown or stale resource inputs", "resource", not unk,
+                         f"{len(unk)} site-resource value(s) unknown or stale: {', '.join(unk[:40])}" if unk else "none",
+                         severity="warning"))
+    # ledger integrity, independent of any run
+    expected: dict[str, int] = defaultdict(int)
+    for p in plans:
+        if getattr(p, "ledger", False) and p.status.value == "APPROVED":
+            for ln in p.lines:
+                if ln.status == "PENDING":
+                    expected[f"STK-{ln.source_id}-{ln.resource_id}-ALL"] += ln.quantity
+    wrong = [f"{r.id}: reserved {r.reserved}, approved plans hold {expected.get(r.id, 0)}"
+             for r in stock if r.reserved != expected.get(r.id, 0)]
+    checks.append(_c("mr_reservations_consistent", "Reserved stock equals what approved plans hold", "resource",
+                     not wrong, "; ".join(wrong[:6]) or f"{sum(expected.values())} items reserved, all accounted for"))
+    acct = []
+    for p in plans:
+        if not getattr(p, "ledger", False):
+            continue
+        for ln in p.lines:
+            if ln.status not in ("DELIVERED", "SHORT", "FAILED"):
+                continue
+            got = (ln.delivered_quantity or 0) + (ln.received_damaged or 0)
+            closed = sum(r["quantity"] for r in ln.reconciled)
+            n = confirmations.get((p.id, ln.id), 0)
+            if got + closed > ln.quantity or (ln.status == "DELIVERED" and (ln.delivered_quantity or 0) != ln.quantity):
+                acct.append(f"{p.id}/{ln.id}: received {got} + reconciled {closed} vs dispatched {ln.quantity}")
+            if n != 1:
+                acct.append(f"{p.id}/{ln.id}: {n} delivery confirmations recorded (expected exactly 1)")
+    checks.append(_c("mr_delivery_accounting", "Every confirmed line accounts for received, damaged, missing and "
+                     "reconciled items, confirmed exactly once", "resource", not acct,
+                     "; ".join(acct[:6]) or "all confirmed lines reconcile"))
+    return checks
+
+
+def movement_claims(texts: dict[str, str]) -> list[Check]:
+    claims = [f"{agent}: \"{m.group(0)}\"" for agent, text in texts.items() for m in _MOVE_CLAIM.finditer(text or "")]
+    return [_c("no_movement_or_approval_claims", "No agent claims stock was moved, reserved or received, or that a "
+               "human approved", "explanation", not claims, "; ".join(claims) or "none found")]

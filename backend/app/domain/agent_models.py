@@ -86,7 +86,7 @@ class VerifierComment(BaseModel):
 class Check(BaseModel):
     id: str
     label: str
-    scope: Literal["plan", "data", "explanation"]
+    scope: Literal["plan", "data", "explanation", "resource"]
     passed: bool
     severity: Literal["error", "warning"]
     detail: str

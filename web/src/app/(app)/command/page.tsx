@@ -180,7 +180,7 @@ function Decision({ wf, isCoord }: { wf: Workflow; isCoord: boolean }) {
     key.current ??= newKey();
     return api<Plan>(`/v1/dispatches/${p.id}/approve`, { method: "POST", body: { note: `Approved from agent run ${wf.id}` }, ifMatch: p.version, idempotencyKey: key.current });
   });
-  const failedErrors = v.checks.filter((c) => !c.passed && c.severity === "error" && c.scope === "plan");
+  const failedErrors = v.checks.filter((c) => !c.passed && c.severity === "error" && (c.scope === "plan" || c.scope === "resource"));
   const p = plan.data;
 
   return (

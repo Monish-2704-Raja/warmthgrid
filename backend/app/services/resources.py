@@ -347,6 +347,31 @@ class ResourceService:
         real = self.pf.scenario().real_data
         return [r for r in self.repo.list_multi_runs() if r.simulated != real]
 
+    def confirmations(self) -> dict[tuple[str, str], int]:
+        out: dict[tuple[str, str], int] = defaultdict(int)
+        for p in self.ledger_plans():
+            evs, _ = self.repo.list_audit(500, 0, p.id)
+            for e in evs:
+                if e.action == "delivery.confirmed":
+                    out[(p.id, e.detail.get("line_id"))] += 1
+        return out
+
+    def verification(self, run: MultiOptimisationRun | None):
+        """Deterministic multi-resource checks (shared with the Verifier agent)."""
+        from app.agents import verifier as V
+
+        resources = run.resources if run else None
+        s = self.repo.get_settings()
+        _, _, reqs = self.requirements(resources, bands=False)
+        if run and run.demand_level != "base":  # compare against the demand level the run solved for
+            w, a = self.pf.assessments(s)
+            mult = {"low": s.demand_low, "high": s.demand_high}[run.demand_level]
+            reqs = engine.requirements(a, self._planning_stock(), self._issues(), self._inbound(), w, s, _now(),
+                                       self.pf.scenario(), resources, mult)
+        ids = self._mode_ids()
+        stock = [r for r in self.repo.list_stock() if r.location_id in ids]
+        return V.resource_checks(run, reqs, stock, self.pf.plans(), self.confirmations(), self.pf.scenario().id)
+
     # ------------------------------------------------------------------ dispatch lifecycle (ledger plans)
     def create_plan(self, p, run_id: str) -> DispatchPlan:
         p.require(Role.COORDINATOR, action="propose_dispatch")
@@ -363,6 +388,10 @@ class ResourceService:
                 raise ConflictError(f"run {run_id} already has active plan {other.id} (duplicate dispatch protection)")
         if not run.optimised.lines:
             raise _vf("optimisation produced no movements — nothing to dispatch")
+        failed = [c for c in self.verification(run) if not c.passed and c.severity == "error"]
+        if failed:
+            raise _vf("deterministic checks failed — re-run the optimiser: "
+                      + "; ".join(f"{c.id}: {c.detail}" for c in failed)[:600])
         names = {x.id: x.name for x in self.repo.list_locations()}
         lines = [DispatchLine(id=f"L{k + 1:02d}", source_id=ln.source_id,
                               source_name=names.get(ln.source_id, ln.source_id), destination_id=ln.destination_id,

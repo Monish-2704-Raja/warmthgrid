@@ -54,6 +54,7 @@ def run_case(case: Case, base: dict) -> Result:
     pf = Platform(build_repo(s), WeatherService(s))
     case.setup(pf)
     before = {loc.id: loc.stock for loc in pf.repo.list_locations()}
+    ledger_before = {r.id: (r.on_hand, r.reserved, r.quarantined) for r in pf.repo.list_stock()}
     plans_before = len(pf.repo.list_plans())
     goal = case.goal if case.goal is not None else "Plan tonight's blanket allocation."
     t0 = time.perf_counter()
@@ -61,7 +62,8 @@ def run_case(case: Case, base: dict) -> Result:
         wf = WorkflowEngine(pf, s).start(COORD, WorkflowRequest(goal=goal or None))
     dur = time.perf_counter() - t0
     events = pf.repo.list_agent_events(wf.id)
-    ctx = Ctx(pf=pf, wf=wf, events=events, stock_before=before, plans_before=plans_before)
+    ctx = Ctx(pf=pf, wf=wf, events=events, stock_before=before, plans_before=plans_before,
+              ledger_before=ledger_before)
 
     failures = []
     for exp in case.expect:

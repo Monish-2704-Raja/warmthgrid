@@ -1,4 +1,4 @@
-"""The 35 agent evaluation cases, run in deterministic mode so they are fast and repeatable in CI.
+"""The 49 agent evaluation cases (35 original + 14 multi-resource), run in deterministic mode so they are fast and repeatable in CI.
 
 They check what code guarantees whatever a model does: no stock or plan changes during a run, plan
 checks hold on every verified run, stale and unknown inputs are flagged, injected text never reaches
@@ -13,11 +13,13 @@ from evals.harness import run_case
 BASE = {"env": "test", "agent_inline": True, "weather_offline": True, "model_provider": "deterministic"}
 
 
-def test_there_are_35_cases_covering_every_category():
-    assert len(CASES) == 35
-    assert len({c.id for c in CASES}) == 35
+def test_there_are_49_cases_covering_every_category():
+    assert len(CASES) == 49
+    assert len({c.id for c in CASES}) == 49
     assert {c.category for c in CASES} == {"normal", "missing", "stale", "conflicting", "malicious", "tool_failure",
-                                           "source_failure", "misclassification", "model_failure", "infeasible"}
+                                           "source_failure", "misclassification", "model_failure", "infeasible",
+                                           "accounting"}
+    assert sum(c.id.startswith("mr-") for c in CASES) == 14
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])

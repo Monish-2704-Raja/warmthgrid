@@ -108,7 +108,7 @@ export function StepPipeline({ wf, events }: { wf: Workflow; events: AgentEvent[
 // ----------------------------------------------------------------- checks
 export function CheckList({ checks }: { checks: WfCheck[] }) {
   const sorted = [...checks].sort((a, b) => Number(a.passed) - Number(b.passed) || (a.severity === "error" ? -1 : 1));
-  const scope = { plan: "Plan", data: "Data", explanation: "Explanation" } as const;
+  const scope = { plan: "Plan", data: "Data", explanation: "Explanation", resource: "Multi-resource" } as const;
   return (
     <ul className="divide-y divide-line">
       {sorted.map((c) => (

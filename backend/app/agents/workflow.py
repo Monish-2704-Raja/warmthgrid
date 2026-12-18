@@ -196,6 +196,15 @@ class WorkflowEngine:
         return plan
 
     # ---------------------------------------------------------------- execution
+    def _resource_checks(self):
+        """Multi-resource checks: the latest stored run of this scenario (if under 30 min old) and ledger integrity."""
+        res = getattr(self.pf, "resources", None)
+        if res is None:
+            return []
+        mr = next((r for r in res.runs() if r.scenario_id == self.pf.scenario().id
+                   and (_now() - r.created_at).total_seconds() <= 1800), None)
+        return res.verification(mr)
+
     def _execute(self, wf: Workflow, p: Principal) -> Workflow:
         t0 = time.perf_counter()
         cancel = self._cancels[wf.id]
@@ -235,7 +244,9 @@ class WorkflowEngine:
             checks = (V.plan_checks(run, ctx.assessments, wf.request.approved_unverified_sources, self.pf.scenario().id)
                       + V.data_checks(ctx.weather, ctx.assessments, ctx.sources, ctx.alerts)
                       + V.explanation_checks(texts, summary, run, ctx.weather, ctx.assessments, brief,
-                                             extra_numbers=V.numbers_in_obj(wf.robust)))
+                                             extra_numbers=V.numbers_in_obj(wf.robust))
+                      + V.movement_claims(texts)
+                      + self._resource_checks())
             report = V.build_report(checks)
             rec.emit("verifier", "validation", output={"verdict": report.verdict,
                                                        "failed": [c.id for c in checks if not c.passed]},
