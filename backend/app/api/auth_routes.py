@@ -157,7 +157,7 @@ def revoke_others(request: Request, p: Principal = Depends(get_principal), svc: 
 
 # ---------------------------------------------------------------- administration
 def _admin(p: Principal):
-    p.require(Role.ADMIN)
+    p.require(Role.ADMIN, action="manage_users")
     return _account(p)
 
 

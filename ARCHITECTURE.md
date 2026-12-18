@@ -165,6 +165,7 @@ The older single-agent explainer (`engines/agent.py`) still serves the per-page 
 - **Authentication:** the app owns its accounts. Passwords are hashed with scrypt (salted, memory-hard). TOTP two-step verification is required for admins and coordinators, and one-time recovery codes are issued. Sessions are server-side, revocable, and kept in an httpOnly cookie on the web server. Repeated failed sign-ins lock the account, and sign-in is rate-limited.
 - **Private API:** only the Next.js server talks to the API, and it adds `X-Internal-Key`. Without that key the API answers 404. Every `/v1` data route also needs a session.
 - **Roles (RBAC):** viewer, field volunteer, coordinator and admin, checked on the server for every action. The agents act with the coordinator's permissions but have no tool that writes data.
+- **Cedar (second layer):** each role check also evaluates `backend/app/security/policies/warmthgrid.cedar` (deny by default, typed schema). Both must allow; denials are audited as `authz.denied`.
 - **IAM (template):** each function gets only the actions it uses, on its own resources. Bedrock access covers one model ARN. The API may invoke only the worker function.
 - **Frontend:** holds no credentials or keys, and the browser never sees the API's address.
 

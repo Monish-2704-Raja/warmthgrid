@@ -1,0 +1,19 @@
+// Typed entities and actions for WarmthGrid authorisation (Cedar schema syntax).
+namespace WarmthGrid {
+  entity Role;
+  entity User in [Role] = {
+    role: String,
+  };
+  entity App;
+
+  type RequestContext = {
+    // set while the session still owes a password change or two-step enrolment
+    restricted: Bool,
+  };
+
+  action submit_field_report, verify_field_report, record_stock_count, set_site_position,
+         set_data_mode, update_settings, run_optimisation, propose_dispatch, approve_dispatch,
+         reject_dispatch, issue_dispatch, cancel_dispatch, confirm_delivery, run_agents,
+         cancel_agents, refresh_source, view_audit, reset_demo_data, manage_users, manage_channels
+    appliesTo { principal: User, resource: App, context: RequestContext };
+}

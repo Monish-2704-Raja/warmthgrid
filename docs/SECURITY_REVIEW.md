@@ -43,6 +43,12 @@ CI runs gitleaks over the full history, Bandit, pip-audit, npm audit, Trivy conf
   - Every `/v1` data route also needs a session; `/health` is the only open route.
 - **CSRF:** state-changing requests must come from the app's own origin and carry `X-Requested-With: warmthgrid`, which a foreign site can't send without failing a CORS preflight.
 - **Roles:** viewer, field volunteer, coordinator and admin. Roles are checked on the server for every action; the UI hiding buttons is not relied on.
+- **Cedar policies (18 Dec):** every protected action is checked twice, by the role list in code and by Cedar (`cedarpy` 4.12.2, Apache-2.0); both must allow, so Cedar can only narrow access.
+  - Typed schema and policies: `backend/app/security/policies/` (User in Role, 20 named actions, App resource). Validated at startup; an invalid set stops the app.
+  - Deny by default; permits per role; a `forbid` refuses every action from a session that still owes a password change or two-step enrolment, whatever the role.
+  - Each 403 is written to the audit history as `authz.denied`, naming the action and the layer (role or Cedar) that refused it.
+  - `tests/test_cedar.py` (16) reads every `require(...)` call in the code and fails if Cedar and the code disagree for any role and action. Measured 31 µs per decision.
+  - Not covered: plain reads (any signed-in role) do not go through Cedar, except the audit history. Approval does not yet require a second person (a proposer can approve their own plan); adding that is one `forbid` but changes the workflow, so it is the team's call.
 
 ## Agent safety
 

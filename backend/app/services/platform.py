@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timezone
 
 from app.data.seed import build_seed
+from app.security import cedar_authz
 from app.domain.models import (
     Assessment, AuditEvent, DeliveryConfirm, DispatchLine, DispatchPlan, DispatchStatus, Location, LocationKind,
     Observation, ObservationCreate, OperationalSettings, OptimisationRun, Role, WeatherSnapshot,
@@ -23,7 +24,9 @@ log = logging.getLogger("warmthgrid.platform")
 
 
 class ForbiddenError(Exception):
-    pass
+    def __init__(self, message: str, action: str | None = None, layer: str | None = None):
+        super().__init__(message)
+        self.action, self.layer = action, layer
 
 
 class ValidationFailed(Exception):
@@ -39,9 +42,13 @@ class Principal:
         self.user_id, self.role = user_id, role
         self.account, self.session_hash, self.restriction = account, session_hash, restriction
 
-    def require(self, *roles: Role) -> None:
+    def require(self, *roles: Role, action: str) -> None:
+        """Both checks must allow: the role list here, and the Cedar policy for ``action``."""
         if self.role not in roles and self.role != Role.ADMIN:
-            raise ForbiddenError(f"role '{self.role.value}' may not perform this action")
+            raise ForbiddenError(f"role '{self.role.value}' may not perform this action", action, "role")
+        d = cedar_authz.decide(self.user_id, self.role.value, action, restricted=bool(self.restriction))
+        if not d.allowed:
+            raise ForbiddenError(f"policy refused '{action}': {d.reason}", action, "cedar")
 
 
 def _now() -> datetime:
@@ -179,7 +186,7 @@ class Platform:
 
     # ------------------------------------------------------------------ observations
     def submit_observation(self, p: Principal, body: ObservationCreate) -> Observation:
-        p.require(Role.FIELD, Role.COORDINATOR)
+        p.require(Role.FIELD, Role.COORDINATOR, action="submit_field_report")
         loc = self.location(body.location_id)
         if loc.kind == LocationKind.DEPOT:
             raise ValidationFailed("Collection points have no residents; submit stock counts instead")
@@ -202,7 +209,7 @@ class Platform:
         return obs
 
     def verify_observation(self, p: Principal, obs_id: str) -> Observation:
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="verify_field_report")
         obs = self.repo.get_observation(obs_id)
         if obs.verified:
             raise ConflictError("observation already verified")
@@ -212,7 +219,7 @@ class Platform:
         return obs
 
     def record_stock_count(self, p: Principal, loc_id: str, stock: int, version: int) -> Location:
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="record_stock_count")
         loc = self.location(loc_id)
         if loc.kind == LocationKind.STREET:
             raise ValidationFailed("Street sites have no managed stock; submit a field observation")
@@ -223,7 +230,7 @@ class Platform:
 
     def set_position(self, p: Principal, loc_id: str, lat: float, lon: float, version: int) -> Location:
         """A coordinator places a site on the map (real DUSIB shelters arrive without coordinates)."""
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="set_site_position")
         loc = self.location(loc_id)
         if not (28.2 <= lat <= 29.0 and 76.7 <= lon <= 77.6):
             raise ValidationFailed("position must be inside the Delhi NCR area")
@@ -270,7 +277,7 @@ class Platform:
 
     # ------------------------------------------------------------------ settings & scenarios
     def set_scenario(self, p: Principal, scenario_id: str) -> dict:
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="set_data_mode")
         if scenario_id not in SCENARIOS:
             raise ValidationFailed(f"unknown scenario {scenario_id}")
         before = self.repo.get_scenario()
@@ -279,7 +286,7 @@ class Platform:
         return SCENARIOS[scenario_id].model_dump()
 
     def update_settings(self, p: Principal, s: OperationalSettings) -> OperationalSettings:
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="update_settings")
         if s.stale_hours < s.fresh_hours:
             raise ValidationFailed("stale_hours must be ≥ fresh_hours")
         ids = {x.id for x in self.repo.list_locations()}
@@ -294,7 +301,7 @@ class Platform:
 
     # ------------------------------------------------------------------ optimisation
     def optimise(self, p: Principal, approved_unverified: list[str]) -> OptimisationRun:
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="run_optimisation")
         s = self.repo.get_settings()
         if approved_unverified:
             s = s.model_copy(update={"approved_unverified_sources":
@@ -312,7 +319,7 @@ class Platform:
         """Solve the MILP at low, base and high demand and test every plan at all three levels."""
         from app.engines import robust
 
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="run_optimisation")
         s = self.repo.get_settings()
         if approved_unverified:
             s = s.model_copy(update={"approved_unverified_sources":
@@ -359,7 +366,7 @@ class Platform:
         return res
 
     def create_plan(self, p: Principal, run_id: str) -> DispatchPlan:
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="propose_dispatch")
         run = self.repo.get_run(run_id)
         rejected = [w.id for w in self.repo.list_workflows(50) if w.run_id == run_id and w.status == "rejected"]
         if rejected:
@@ -400,7 +407,7 @@ class Platform:
         return new
 
     def approve(self, p: Principal, plan_id: str, version: int, note: str | None) -> DispatchPlan:
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="approve_dispatch")
         plan = self.repo.get_plan(plan_id)
         reserved = self._reserved(exclude_plan=plan_id)
         locs = {x.id: x for x in self.repo.list_locations()}
@@ -415,12 +422,12 @@ class Platform:
                                 lambda pl: {"reviewed_by": p.user_id, "reviewed_at": _now(), "review_note": note})
 
     def reject(self, p: Principal, plan_id: str, version: int, note: str | None) -> DispatchPlan:
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="reject_dispatch")
         return self._transition(p, plan_id, version, {DispatchStatus.PROPOSED}, DispatchStatus.REJECTED, "rejected", note,
                                 lambda pl: {"reviewed_by": p.user_id, "reviewed_at": _now(), "review_note": note})
 
     def issue(self, p: Principal, plan_id: str, version: int) -> DispatchPlan:
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="issue_dispatch")
 
         def mutate(pl: DispatchPlan):
             return {"lines": [ln.model_copy(update={
@@ -432,7 +439,7 @@ class Platform:
                                 mutate=mutate)
 
     def cancel(self, p: Principal, plan_id: str, version: int, note: str | None) -> DispatchPlan:
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="cancel_dispatch")
 
         def mutate(pl: DispatchPlan):
             return {"lines": [ln if ln.status == "DELIVERED" else ln.model_copy(update={"status": "CANCELLED"})
@@ -443,7 +450,7 @@ class Platform:
                                 DispatchStatus.CANCELLED, "cancelled", note, mutate)
 
     def confirm_delivery(self, p: Principal, plan_id: str, line_id: str, body: DeliveryConfirm) -> DispatchPlan:
-        p.require(Role.FIELD, Role.COORDINATOR)
+        p.require(Role.FIELD, Role.COORDINATOR, action="confirm_delivery")
         plan = self.repo.get_plan(plan_id)
         if plan.status not in {DispatchStatus.DISPATCHED, DispatchStatus.PARTIALLY_DELIVERED}:
             raise ConflictError(f"plan is {plan.status.value}; deliveries can only be confirmed after dispatch")
@@ -477,7 +484,7 @@ class Platform:
 
     # ------------------------------------------------------------------ admin
     def reset_demo(self, p: Principal) -> None:
-        p.require(Role.ADMIN)
+        p.require(Role.ADMIN, action="reset_demo_data")
         locs, obs = build_seed()
         # real records (DUSIB shelters, real reports, coordinator positions and counts) survive a demo reset
         real = [x for x in self.repo.list_locations() if not x.simulated]

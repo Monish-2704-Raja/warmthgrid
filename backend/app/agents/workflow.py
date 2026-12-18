@@ -85,7 +85,7 @@ class WorkflowEngine:
 
     # ---------------------------------------------------------------- public API
     def start(self, p: Principal, req: WorkflowRequest) -> Workflow:
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="run_agents")
         known = {a.location_id for a in self.pf.assessments()[1]}
         bad = [x for x in req.approved_unverified_sources if x not in known]
         if bad:
@@ -118,7 +118,7 @@ class WorkflowEngine:
         return wf
 
     def cancel(self, p: Principal, wf_id: str) -> Workflow:
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="cancel_agents")
         wf = self.pf.repo.get_workflow(wf_id)
         ev = self._cancels.get(wf_id)
         if wf.status != "running" or (ev is None and not self._worker_may_hold(wf)):
@@ -154,7 +154,7 @@ class WorkflowEngine:
         if wf.status != "running":
             return wf  # duplicate async delivery: already finished
         p = Principal(user_id, Role(role))
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="run_agents")
         ev = self._cancels.setdefault(wf.id, threading.Event())
         done = threading.Event()
 
@@ -175,7 +175,7 @@ class WorkflowEngine:
 
     def propose(self, p: Principal, wf_id: str):
         """Turn a verified workflow's plan into a PROPOSED dispatch plan. Approval stays a separate human step."""
-        p.require(Role.COORDINATOR)
+        p.require(Role.COORDINATOR, action="propose_dispatch")
         wf = self.pf.repo.get_workflow(wf_id)
         if wf.status not in ("verified", "verified_with_warnings") or not wf.run_id:
             raise ValidationFailed(f"only a verified workflow can be proposed (this one is {wf.status})")

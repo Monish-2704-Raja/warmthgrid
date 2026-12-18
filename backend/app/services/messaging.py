@@ -332,7 +332,7 @@ class MessagingService:
         return out
 
     def create_channel(self, p: Principal, body: ChannelCreate) -> Channel:
-        p.require(Role.ADMIN)
+        p.require(Role.ADMIN, action="manage_channels")
         c = Channel(id=f"CH-{body.name}", name=body.name, topic=body.topic, read_roles=sorted(set(body.read_roles)),
                     post_roles=sorted(set(body.post_roles)), created_at=_now(), created_by=p.user_id)
         self.store.put_channel(c, must_not_exist=True)

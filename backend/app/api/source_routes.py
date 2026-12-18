@@ -39,7 +39,7 @@ def source_refreshes(request: Request, source_id: str = Path(pattern=SID), limit
 def refresh_source(request: Request, source_id: str = Path(pattern=SID), p: Principal = Depends(get_principal),
                    svc: SourceService = Depends(sources)):
     """Refresh one source now. Coordinators and admins; every attempt is recorded and audited."""
-    p.require(Role.COORDINATOR)
+    p.require(Role.COORDINATOR, action="refresh_source")
     _known(svc, source_id)
     try:
         rec = svc.refresh(source_id, "manual", actor=p.user_id)

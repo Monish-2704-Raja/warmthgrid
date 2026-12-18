@@ -8,7 +8,7 @@ from app.config import get_settings
 from app.domain.agent_models import WorkflowRequest
 from app.domain.models import (
     DeliveryConfirm, DispatchCreate, ExplanationRequest, ObservationCreate, OperationalSettings, OptimisationRequest,
-    ReviewAction,
+    ReviewAction, Role,
 )
 from app.engines import agent
 from app.engines.scenarios import SCENARIOS
@@ -258,7 +258,9 @@ def confirm_delivery(request: Request, plan_id: str, line_id: str, body: Deliver
 # ------------------------------------------------------------------ audit & agent
 @router.get("/audit-events")
 def audit(request: Request, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
-          entity_id: str | None = Query(default=None, pattern=ID), pf: Platform = Depends(platform)):
+          entity_id: str | None = Query(default=None, pattern=ID), p: Principal = Depends(get_principal),
+          pf: Platform = Depends(platform)):
+    p.require(Role.VIEWER, Role.FIELD, Role.COORDINATOR, action="view_audit")
     items, total = pf.repo.list_audit(limit, offset, entity_id)
     return envelope(request, items, pagination={"limit": limit, "offset": offset, "total": total,
                                                 "hasNext": offset + limit < total})

@@ -186,6 +186,13 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
 
     @app.exception_handler(ForbiddenError)
     async def _fb(request: Request, exc: ForbiddenError):
+        p = getattr(request.state, "principal", None)
+        if p is not None and exc.action:  # every refused action is in the audit history, with the layer that refused it
+            try:
+                request.app.state.platform.audit(p, "authz.denied", "action", exc.action, layer=exc.layer,
+                                                 reason=str(exc), path=request.url.path)
+            except Exception:  # noqa: BLE001 - recording a denial must never turn it into a 500
+                log.exception("could not audit a denied action")
         return err(request, 403, "FORBIDDEN", str(exc))
 
     @app.exception_handler(Unauthenticated)
