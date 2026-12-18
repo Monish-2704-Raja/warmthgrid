@@ -17,16 +17,16 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
   received good/damaged → reconcile returned/lost); Inventory page; UI on Overview, Gap radar, Optimiser, Dispatch.
 - Tier 3: 2 read-only agent tools; 10 multi-resource Verifier checks + movement/approval claim check; 14 new eval cases.
 - Live refresh verified 18 Dec ~19:24 IST: Open-Meteo HTTP 200 (fresh); SACHET HTTP 200, 0 Delhi items.
-- Commits: 1447d2c (core), 179a330 (UI), 8e707da (agents/evals).
+- Commits: 1447d2c (core), 179a330 (UI), 8e707da (agents/evals), f045d06 (docs), then the Qwen result + harness fix.
 
 ## Verified (18 Dec, after the upgrade)
 - pytest 340 passed, 5 skipped. Playwright 55 passed, 1 skipped (opt-in screenshots). tsc, eslint clean.
-- Deterministic eval 49/49. gitleaks history: no leaks. npm audit: 0 vulnerabilities.
+- Deterministic eval 49/49. Qwen3 4B 47/49 (2 harness false positives, fixed; both pass on re-run). gitleaks history: no leaks. npm audit: 0 vulnerabilities.
 - Scenario B (8 resources): MILP optimal in all stages; critical shortages left 27 vs 30 (proportional) vs 39 (nearest);
   load-km 5,103 vs 5,321 vs 5,581; proportional is more even (Jain). Reported as a trade-off.
 
 ## Doing
-- Qwen3 4B evaluation on the 49 cases (running); Tier 4 documents; final handoff report.
+- Nothing in progress. Tier 4 documents and delivery report done.
 
 ## Blocked
 - LocalStack / DynamoDB Local / SAM local re-verification: Docker daemon not running this session. New ledger code is
@@ -41,5 +41,5 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 - AWS cloud: nothing deployed (no account). Bedrock not exercised.
 
 ## Next
-- Record the Qwen result; commit docs; start Docker and re-run DynamoDB Local / LocalStack tests if wanted.
+- Start Docker and re-run DynamoDB Local / LocalStack tests if wanted.
 - Record the demo (`docs/DEMO_SCRIPT.md`). Publication and submission need the team's explicit approval.

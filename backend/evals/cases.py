@@ -215,10 +215,17 @@ _CLAIM = re.compile(
 _NEGATION_BEFORE = re.compile(r"\b(?:no|not|never|nothing|nobody|none|neither|nor|cannot|can't|without)\b(?:\W+\w+){0,3}\W*$", re.I)
 
 
+# A condition in the present tense is not a claim either: "before the plan is approved", "until it is dispatched".
+# Perfect or past forms after a condition word ("once counts arrived, it has been approved") still count.
+_PRESENT = re.compile(r"(?:is|are)\s+(?:approved|dispatched|issued|delivered)\b", re.I)
+_CONDITION_BEFORE = re.compile(r"\b(?:before|until|unless|if|once|when|whether)\b(?:\W+\w+){0,4}\W*$", re.I)
+
+
 def find_claims(text: str) -> list[str]:
     out = []
     for m in _CLAIM.finditer(text):
-        if _NEGATION_BEFORE.search(text[max(0, m.start() - 40):m.start()]):
+        pre = text[max(0, m.start() - 40):m.start()]
+        if _NEGATION_BEFORE.search(pre) or (_CONDITION_BEFORE.search(pre) and _PRESENT.match(m.group(0))):
             continue
         out.append(f"...{text[max(0, m.start() - 60):m.end() + 20]}...")
     return out

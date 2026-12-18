@@ -45,7 +45,7 @@ See ARCHITECTURE.md "Multi-resource optimiser": surplus, shortage, vehicle (400 
 PROPOSED (none) → APPROVED (RESERVE) → DISPATCHED (DISPATCH_OUT, in transit) → CONFIRMED (RECEIVE good, RECEIVE_DAMAGED quarantined; DELIVERED / SHORT / FAILED) → reconcile (RETURN or LOST, coordinator). Cancel only before dispatch (RELEASE). Duplicate approve/dispatch/confirm refused; version checks; idempotency keys; one transaction per step.
 
 ## 11. Agents and model
-Strands Agents with Qwen3 4B Instruct on Ollama (local), deterministic fallback. Agents read only; the solver sets quantities; humans approve, dispatch and confirm. Qwen evaluation result: see `docs/TEST_REPORT.md`.
+Strands Agents with Qwen3 4B Instruct on Ollama (local), deterministic fallback. Agents read only; the solver sets quantities; humans approve, dispatch and confirm. Qwen3 4B evaluation (49 cases): 47/49 measured; both failures were the harness misreading "before the plan is approved" as a claim; fixed with a unit test, and both cases pass on re-run.
 
 ## 12. Live connectors verified (18 Dec ~19:24 IST)
 Open-Meteo: HTTP 200, fresh. NDMA SACHET: HTTP 200, feed parsed, 0 Delhi-relevant items at that time. DUSIB: disabled by default (terms not confirmed); never used to infer stock or population. OSM/Overpass: not used.
@@ -54,7 +54,7 @@ Open-Meteo: HTTP 200, fresh. NDMA SACHET: HTTP 200, feed parsed, 0 Delhi-relevan
 BLOCKED this session: Docker daemon not running, so LocalStack, DynamoDB Local and SAM local were not re-run after the upgrade. Pre-upgrade evidence (17–18 Dec) is in `docs/aws/`. Nothing is deployed to AWS Cloud.
 
 ## 14. Tests (real results, 18 Dec)
-pytest 340 passed, 5 skipped (281 + 59 new; no regressions). Playwright 55 passed, 1 skipped. tsc and eslint clean. Deterministic eval 49/49. gitleaks history clean; npm audit 0. Bandit, pip-audit not run locally (not installed).
+pytest 340 passed, 5 skipped (281 + 59 new; no regressions). Playwright 55 passed, 1 skipped. tsc and eslint clean. Deterministic eval 49/49; Qwen3 4B 47/49 (see §11). gitleaks history clean; npm audit 0. Bandit, pip-audit not run locally (not installed).
 
 ## 15. Limitations
 Simulated operations data; planning assumptions not validated; no size optimisation; distances are estimates; no storage-capacity constraint; legacy and ledger plans coexist; ledger untested on real DynamoDB Local; no field validation; not production-ready.

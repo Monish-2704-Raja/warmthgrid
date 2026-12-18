@@ -66,7 +66,11 @@ def test_cloud_entries_are_not_claimed(monkeypatch):
 def test_measured_results_come_from_the_result_files():
     entry = R.CATALOGUE[0]
     m = R._measured(entry)
-    assert m["evaluation"]["cases"] == 35 and m["evaluation"]["file"].startswith("docs/evals/")
+    import json
+    from pathlib import Path
+    stored = json.loads((Path(__file__).resolve().parents[2] / m["evaluation"]["file"]).read_text())
+    assert m["evaluation"]["file"].startswith("docs/evals/")
+    assert m["evaluation"]["cases"] == stored["summary"]["cases"] and m["evaluation"]["cases"] >= 35
     assert 0 < m["benchmark"]["pass_rate"] <= 1
 
 

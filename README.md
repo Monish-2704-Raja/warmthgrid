@@ -188,7 +188,7 @@ cd backend && .venv/bin/python -m evals.run --provider ollama --offline
 Latest results (18 Dec 2026, details in [docs/TEST_REPORT.md](docs/TEST_REPORT.md)):
 - **Backend:** 340 passed, 5 skipped (281 before the multi-resource upgrade). The skipped tests need DynamoDB Local, LocalStack or a second instance.
 - **Browser (Playwright + axe):** 55 passed, 1 skipped (the opt-in screenshot refresh).
-- **Agent evaluation:** deterministic 49/49. Qwen3 4B on the earlier 35 cases: 34/35; the one failure was a real bug, now fixed, and the re-run passes. Details in [docs/AGENT_EVALUATION.md](docs/AGENT_EVALUATION.md).
+- **Agent evaluation:** deterministic 49/49. Qwen3 4B 47/49: both failures were a false positive in the evaluation harness's own claim pattern, now fixed and tested; both cases pass on re-run. Details in [docs/AGENT_EVALUATION.md](docs/AGENT_EVALUATION.md).
 - **Load (local only):** 20 users for 60 s, 0 failures, p95 66 ms.
 
 ## Optimisation experiments
