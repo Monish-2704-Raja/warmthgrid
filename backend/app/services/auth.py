@@ -116,11 +116,12 @@ class Authenticated:
 
 
 class AuthService:
-    def __init__(self, settings: Settings, store, repo: Repository):
+    def __init__(self, settings: Settings, store, repo: Repository, limiter=None):
         self.s = settings
         self.store = store
         self.repo = repo
-        self.limiter = ClientLimiter(settings.login_rate_limit, settings.login_rate_window_s)
+        # Shared across instances when given (DynamoLimiter); otherwise counted in this process.
+        self.limiter = limiter or ClientLimiter(settings.login_rate_limit, settings.login_rate_window_s)
 
     # ------------------------------------------------------------------ helpers
     def _audit(self, actor: str, actor_role: str, action: str, entity_id: str, **detail) -> None:

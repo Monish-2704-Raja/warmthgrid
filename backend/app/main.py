@@ -28,6 +28,7 @@ from app.connectors.service import SourceService
 from app.engines.weather import WeatherService
 from app.domain.models import Role
 from app.services.auth import AuthError, AuthService, PolicyError, RateLimited
+from app.services.metrics import Metrics
 from app.services.auth_store import AuthStore, DynamoAuthStore, MemoryAuthStore
 from app.services.messaging import DynamoMessageStore, MemoryMessageStore, MessageStore, MessagingService, SlowDown
 from app.services.cloud import CloudOutputs, EventBridgeQueueConsumer, scheduled_run
@@ -68,6 +69,16 @@ def build_auth_store(s: Settings) -> AuthStore:
     if s.storage == "dynamodb":
         return DynamoAuthStore(s.table_name, s.aws_region, client=dynamodb_client(s))
     return MemoryAuthStore(s.auth_state_file)
+
+
+def build_limiter(s: Settings):
+    """Sign-in limiter: shared through DynamoDB when the app stores data there, in-process otherwise."""
+    from app.services.auth import ClientLimiter
+    from app.services.ratelimit import DynamoLimiter
+    local = ClientLimiter(s.login_rate_limit, s.login_rate_window_s)
+    if s.storage == "dynamodb":
+        return DynamoLimiter(s.table_name, dynamodb_client(s), s.login_rate_limit, s.login_rate_window_s, local)
+    return local
 
 
 def build_message_store(s: Settings) -> MessageStore:
@@ -125,6 +136,7 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
     app.state.cloud = CloudOutputs(s, app.state.platform)
     if app.state.cloud.enabled:
         app.state.platform.listeners.append(app.state.cloud.on_event)
+        app.state.sources.listeners.append(app.state.cloud.on_source)
     app.state.events_consumer = None
     if s.events_queue_url and s.env == "local":  # EventBridge (LocalStack) drives refreshes; no local timer
         app.state.events_consumer = EventBridgeQueueConsumer(
@@ -132,7 +144,8 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
             lambda actor: scheduled_run(app.state.platform, app.state.sources, app.state.cloud, actor)).start()
     elif s.local_source_timer and s.env == "local":
         app.state.source_timer = app.state.sources.start_local_timer()
-    app.state.auth = AuthService(s, auth_store or build_auth_store(s), app.state.platform.repo)
+    app.state.auth = AuthService(s, auth_store or build_auth_store(s), app.state.platform.repo,
+                                 limiter=build_limiter(s) if auth_store is None else None)
     app.state.messaging = MessagingService(message_store or build_message_store(s), app.state.platform.audit)
     app.state.messaging.ensure_defaults()
     app.state.platform.listeners.append(app.state.messaging.on_event)
@@ -146,6 +159,9 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
         app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST", "PUT"],
                            allow_credentials=False,
                            allow_headers=["Content-Type", "If-Match", "Idempotency-Key", "X-Request-Id"])
+    app.state.platform.sources = app.state.sources
+
+    app.state.metrics = Metrics()
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):
@@ -166,9 +182,11 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
                                  "Referrer-Policy": "no-referrer",
                                  "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
                                  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"})
-        log.info("request", extra={"method": request.method, "path": request.url.path, "status": response.status_code,
-                                   "ms": round((time.perf_counter() - t0) * 1000, 1),
-                                   "request_id": request.state.request_id})
+        ms = round((time.perf_counter() - t0) * 1000, 1)
+        route = getattr(request.scope.get("route"), "path", None) or "unmatched"   # template, not the raw path
+        app.state.metrics.record_request(request.method, route, response.status_code, ms)
+        log.info("request", extra={"method": request.method, "path": request.url.path, "route": route,
+                                   "status": response.status_code, "ms": ms, "request_id": request.state.request_id})
         return response
 
     def err(request: Request, status: int, code: str, message: str, details=None):
@@ -210,6 +228,7 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
 
     @app.exception_handler(AuthError)
     async def _auth(request: Request, exc: AuthError):
+        app.state.metrics.count(f"auth.{exc.code.lower()}")
         r = err(request, 401, exc.code, str(exc))
         if exc.code == "SESSION_EXPIRED":
             r.headers["X-Clear-Session"] = "1"
@@ -217,6 +236,7 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
 
     @app.exception_handler(RateLimited)
     async def _rl(request: Request, exc: RateLimited):
+        app.state.metrics.count("auth.rate_limited")
         r = err(request, 429, "RATE_LIMITED", str(exc))
         r.headers["Retry-After"] = str(exc.retry_after)
         return r
@@ -240,6 +260,7 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception):
+        app.state.metrics.count("unhandled_error")
         log.exception("unhandled error", extra={"request_id": getattr(request.state, "request_id", None)})
         return err(request, 500, "INTERNAL_ERROR", "An unexpected error occurred")
 

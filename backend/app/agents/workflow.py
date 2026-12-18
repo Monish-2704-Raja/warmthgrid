@@ -50,10 +50,12 @@ _RULES = ("You work for a Delhi night-shelter NGO. Use only facts returned by yo
 SUPERVISOR = _RULES + (" You are the Supervisor. Call get_situation, then return a RunPlan: the specialist steps to run "
                        "(field_intelligence, optimiser, verifier) in order, up to 5 short focus points for the team, "
                        "and a one-paragraph rationale.")
-FIELD = _RULES + (" You are Field Intelligence. Call get_weather, get_data_quality and get_field_reports. Return a "
-                  "FieldBrief: a weather summary, the severity class, data warnings, ids of locations with STALE values, "
-                  "ids with UNKNOWN stock, any conflicts between field reports and records, and whether it is safe to "
-                  "optimise.")
+FIELD = _RULES + (" You are Field Intelligence. Call get_weather, get_data_quality, get_field_reports and "
+                  "get_sources_and_alerts. Return a FieldBrief: a weather summary, the severity class, data warnings "
+                  "(including any failing or stale external source), ids of locations with STALE values, ids with UNKNOWN "
+                  "stock, any conflicts between field reports and records or between the forecast and an official "
+                  "alert, and whether it is safe to optimise. An alert's type is its 'event' field; never call an alert "
+                  "a cold-wave warning unless its relevance is 'cold'.")
 OPTIMISER = _RULES + (" You are the Optimiser agent. Call run_optimiser (it takes no arguments; it solves at low, base "
                       "and high demand and returns the plan with the best worst case), then get_allocation, "
                       "compare_strategies and compare_demand_levels. Return an OptimiserSummary that restates the run id, blankets moved, people "
@@ -231,7 +233,7 @@ class WorkflowEngine:
                      "field_intelligence": " ".join([brief.weather_summary, *brief.data_warnings, *brief.conflicts]),
                      "optimiser": " ".join([summary.summary, *summary.key_points])}
             checks = (V.plan_checks(run, ctx.assessments, wf.request.approved_unverified_sources, self.pf.scenario().id)
-                      + V.data_checks(ctx.weather, ctx.assessments)
+                      + V.data_checks(ctx.weather, ctx.assessments, ctx.sources, ctx.alerts)
                       + V.explanation_checks(texts, summary, run, ctx.weather, ctx.assessments, brief,
                                              extra_numbers=V.numbers_in_obj(wf.robust)))
             report = V.build_report(checks)
@@ -332,11 +334,16 @@ class WorkflowEngine:
         w, a = ctx.weather, ctx.assessments
         stale = sorted(x.location_id for x in a if "STALE" in (x.stock.provenance.value, x.headcount.provenance.value))
         unknown = sorted(x.location_id for x in a if x.stock.provenance.value == "UNKNOWN")
-        warnings = [f"{x.name}: {x.warnings[0]}" for x in a if x.warnings][:10]
+        src = [f"Source {h['id']} is {h['status'].lower()}" for h in ctx.sources
+               if h.get("enabled") and h.get("status") in ("FAILING", "STALE", "DEGRADED")]
+        warnings = (src + [f"{x.name}: {x.warnings[0]}" for x in a if x.warnings])[:10]
+        cold = [al["event"] for al in ctx.alerts if al.get("active") and al.get("relevance") == "cold"]
+        conflicts = ([f"Official cold warning active ({cold[0]}) but the forecast class is NORMAL"]
+                     if cold and w.severity.value == "NORMAL" else [])
         return FieldBrief(weather_summary=f"Tonight's minimum {w.tonight_min_c:.1f} °C ({w.severity.value}), "
                                           f"source {w.source}{', simulated' if w.simulated else ''}.",
                           severity=w.severity.value, data_warnings=warnings, stale_location_ids=stale,
-                          unknown_stock_location_ids=unknown, conflicts=[], ok_to_optimise=True)
+                          unknown_stock_location_ids=unknown, conflicts=conflicts, ok_to_optimise=True)
 
     @staticmethod
     def _fallback_summary(ctx: ToolContext) -> OptimiserSummary:

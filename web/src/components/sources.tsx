@@ -1,10 +1,10 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
-import { Badge, Button, InlineError, Loading, Panel, ProvTag } from "@/components/ui/primitives";
+import { Badge, Button, InlineError, Loading, Panel, ProvTag, Stat } from "@/components/ui/primitives";
 import { api, invalidate, useMutation, useResource, useRole } from "@/lib/api";
 import { ago } from "@/lib/format";
-import type { AlertsResponse, CloudOperations, DelhiAlert, ScheduledRun, SourceHealth, SourceStatus } from "@/lib/types";
+import type { AlertsResponse, CloudOperations, DelhiAlert, OpsMetrics, ScheduledRun, SourceHealth, SourceStatus } from "@/lib/types";
 
 const statusTone: Record<SourceStatus, "ok" | "warn" | "crit" | "muted"> = {
   HEALTHY: "ok", DEGRADED: "warn", STALE: "warn", FAILING: "crit", DISABLED: "muted", NEVER_RUN: "muted",
@@ -171,6 +171,62 @@ export function CloudPanel() {
             )}
           </section>
         </div>
+      )}
+    </Panel>
+  );
+}
+
+function uptime(s: number) {
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min`;
+  if (s < 86400) return `${Math.round(s / 3600)} h`;
+  return `${Math.round(s / 86400)} d`;
+}
+
+/** Request rate, errors and latency measured by this API server, plus sign-in refusals and agent runs. */
+export function OpsPanel() {
+  const { data, error } = useResource<OpsMetrics>("/v1/ops/metrics");
+  const refused = data?.events["auth.rate_limited"] ?? 0;
+  const runs = data ? Object.values(data.agent_workflows_last_100).reduce((a, b) => a + b, 0) : 0;
+  const failedRuns = data ? (data.agent_workflows_last_100.failed ?? 0) + (data.agent_workflows_last_100.rejected ?? 0) : 0;
+  return (
+    <Panel title="Server health"
+      description={data ? `Measured by this API server over the last ${uptime(data.uptime_s)}. Counts reset when it restarts.` : undefined}
+      bodyClassName="p-0">
+      {error ? <div className="p-4"><InlineError error={error} /></div> : !data ? <div className="p-4"><Loading rows={2} /></div> : (
+        <>
+          <dl className="grid grid-cols-2 gap-4 border-b border-line p-4 sm:grid-cols-4">
+            <Stat label="Requests" value={data.requests} />
+            <Stat label="Server errors" value={data.errors_5xx} tone={data.errors_5xx ? "crit" : undefined}
+              hint={data.requests ? `${(data.error_rate * 100).toFixed(2)} % of requests` : undefined} />
+            <Stat label="Sign-ins refused" value={refused} tone={refused ? "warn" : undefined}
+              hint={data.sign_in_limiter.shared ? (data.sign_in_limiter.degraded ? "Shared limit unavailable" : "Limit shared by all servers") : "Limit counted on this server"} />
+            <Stat label="Agent runs" value={runs} tone={failedRuns ? "warn" : undefined}
+              hint={failedRuns ? `${failedRuns} failed or rejected` : "Last 100"} />
+          </dl>
+          <div className="relative overflow-x-auto">
+            <table className="w-full min-w-[560px] text-sm">
+              <caption className="sr-only">Busiest API routes with request counts and response times</caption>
+              <thead className="text-left text-xs text-fg-muted">
+                <tr className="border-b border-line">
+                  <th className="px-4 py-2 font-normal">Route</th><th className="px-3 py-2 text-right font-normal">Requests</th>
+                  <th className="px-3 py-2 text-right font-normal">Errors</th><th className="px-3 py-2 text-right font-normal">Median</th>
+                  <th className="px-4 py-2 text-right font-normal">95th percentile</th>
+                </tr>
+              </thead>
+              <tbody className="tabular-nums">
+                {data.routes.slice(0, 8).map((r) => (
+                  <tr key={`${r.method} ${r.route}`} className="border-b border-line last:border-0">
+                    <td className="px-4 py-2"><span className="text-fg-muted">{r.method}</span> {r.route.replace(/^\/v1/, "")}</td>
+                    <td className="px-3 py-2 text-right">{r.requests.toLocaleString()}</td>
+                    <td className={r.errors_5xx ? "px-3 py-2 text-right text-red" : "px-3 py-2 text-right text-fg-muted"}>{r.errors_5xx}</td>
+                    <td className="px-3 py-2 text-right">{r.p50_ms ?? "–"} ms</td>
+                    <td className="px-4 py-2 text-right">{r.p95_ms ?? "–"} ms</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </Panel>
   );

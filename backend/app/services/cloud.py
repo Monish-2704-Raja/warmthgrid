@@ -96,6 +96,20 @@ class CloudOutputs:
             return None
 
     # ------------------------------------------------------------------ audit listener
+    FAILING_AFTER = 2   # consecutive failed refreshes before a source alert (one failure is often transient)
+
+    def on_source(self, source_id: str, before: int, after: int, rec) -> None:
+        """Alert once when a source starts failing, and once when it recovers. Not on every failed poll."""
+        if before < self.FAILING_AFTER <= after and before + 1 == after:
+            self.publish(f"WarmthGrid source failing: {source_id}",
+                         f"{source_id} has failed {after} refreshes in a row. Last error: {rec.error}. "
+                         "Its last good data is shown as stale, never as current. Check Data quality.",
+                         {"kind": "source_failing", "source": source_id})
+        elif before >= self.FAILING_AFTER and after == 0:
+            self.publish(f"WarmthGrid source recovered: {source_id}",
+                         f"{source_id} refreshed successfully after {before} failed attempts.",
+                         {"kind": "source_recovered", "source": source_id})
+
     def on_event(self, ev, p) -> None:  # noqa: ARG002 - listener signature
         subject = self.NOTIFY.get(ev.action)
         if not subject or self.platform is None:

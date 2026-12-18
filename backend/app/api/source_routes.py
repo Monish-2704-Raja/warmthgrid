@@ -89,3 +89,24 @@ def cloud_operations(request: Request, p: Principal = Depends(get_principal)):
         "topic": cloud.topic, "operations": list(cloud.records)[:50],
         "eventbridge": None if consumer is None else {"rule": consumer.rule_name, "queue": consumer.queue_url,
                                                       "runs": list(consumer.runs)[:20]}})
+
+
+@router.get("/ops/metrics")
+def ops_metrics(request: Request, p: Principal = Depends(get_principal)):
+    """This instance's request rate, errors and latency per route, sign-in refusals, source health, agent runs."""
+    p.require(Role.COORDINATOR, action="view_operations")
+    app = request.app
+    wfs = app.state.platform.repo.list_workflows(100)
+    by_status: dict[str, int] = {}
+    for w in wfs:
+        by_status[w.status] = by_status.get(w.status, 0) + 1
+    limiter = app.state.auth.limiter
+    return envelope(request, {
+        **app.state.metrics.snapshot(),
+        "scope": "this API instance since it started; CloudWatch covers all instances in AWS",
+        "sign_in_limiter": {"kind": type(limiter).__name__, "shared": type(limiter).__name__ == "DynamoLimiter",
+                            "degraded": bool(getattr(limiter, "degraded", False))},
+        "sources": [{"id": h["id"], "status": h["status"], "consecutive_failures": h.get("consecutive_failures"),
+                     "fetched_at": h["fetched_at"]} for h in app.state.sources.all_health()],
+        "agent_workflows_last_100": by_status,
+    })

@@ -22,6 +22,7 @@ class SourceService:
         self.repo = repo
         # source_id -> callable(payload); run after a successful refresh with new data
         self.on_update = on_update or {}
+        self.listeners: list = []   # fn(source_id, failures_before, failures_after, refresh): e.g. alerting
         self.connectors = {c.spec.id: c for c in connectors}
         self._locks = {c.spec.id: threading.Lock() for c in connectors}
 
@@ -49,6 +50,7 @@ class SourceService:
             if prev and prev.schema_version != c.spec.schema_version:
                 state = SourceState(source_id=source_id, schema_version=c.spec.schema_version)  # old cache shape
             state.last_attempt_at = started
+            before = state.consecutive_failures
             try:
                 got = c.collect(state if state.payload else None)
             except (SourceFetchError, SourceFormatError) as exc:
@@ -60,7 +62,9 @@ class SourceService:
                                     finished_at=utcnow(), ok=False, outcome="error", schema_version=c.spec.schema_version,
                                     endpoint=c.spec.url, error=state.last_error, actor=actor)
                 self.repo.add_source_refresh(rec)
-                log.warning("source refresh failed", extra={"source": source_id, "error": state.last_error})
+                log.warning("source refresh failed", extra={"source": source_id, "error": state.last_error,
+                                                           "consecutive_failures": state.consecutive_failures})
+                self._notify(source_id, before, state.consecutive_failures, rec)
                 return rec
             now = utcnow()
             if not got.not_modified:
@@ -74,6 +78,7 @@ class SourceService:
                                 source_time=got.source_time, schema_version=c.spec.schema_version,
                                 endpoint=c.spec.url, actor=actor)
             self.repo.add_source_refresh(rec)
+            self._notify(source_id, before, 0, rec)
             hook = self.on_update.get(source_id)
             if hook and not got.not_modified:
                 try:
@@ -83,6 +88,13 @@ class SourceService:
             return rec
         finally:
             self._locks[source_id].release()
+
+    def _notify(self, source_id: str, before: int, after: int, rec: SourceRefresh) -> None:
+        for fn in self.listeners:
+            try:
+                fn(source_id, before, after, rec)
+            except Exception:  # noqa: BLE001 - a broken listener never fails the refresh
+                log.exception("source listener failed", extra={"source": source_id})
 
     def due(self, source_id: str, now: datetime | None = None) -> bool:
         c = self._get(source_id)

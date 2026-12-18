@@ -80,6 +80,14 @@ def plan_checks(run: OptimisationRun, assessments: list[Assessment], approved: l
         checks.append(_c("fairness_floor", "Each short site gets at least its fairness floor", "plan", not short,
                          "; ".join(short) or "all floors met", severity="warning"))
 
+    unverified = sorted(f"{k} ({int(by_id[k].headcount.value)} people)" for k in in_dst
+                        if k in by_id and by_id[k].headcount.value is not None
+                        and (by_id[k].headcount.note or "").startswith("Field report not yet verified"))
+    checks.append(_c("demand_verified", "Sites receiving blankets have verified headcounts", "plan", not unverified,
+                     ("headcount from an unverified field report: " + ", ".join(unverified[:8])
+                      + ". Verify these reports before approving.") if unverified else "all verified or estimated by "
+                     "the coordinator's records", severity="warning"))
+
     age_min = (now - run.created_at).total_seconds() / 60
     fresh = run.scenario_id == scenario_id and age_min <= _MAX_RUN_AGE_MIN
     checks.append(_c("run_current", "The plan was computed on the current scenario within 30 minutes", "plan", fresh,
@@ -87,7 +95,8 @@ def plan_checks(run: OptimisationRun, assessments: list[Assessment], approved: l
     return checks
 
 
-def data_checks(weather: WeatherSnapshot, assessments: list[Assessment]) -> list[Check]:
+def data_checks(weather: WeatherSnapshot, assessments: list[Assessment], sources: list[dict] | None = None,
+                alerts: list[dict] | None = None) -> list[Check]:
     stale = [a.location_id for a in assessments
              if a.stock.provenance.value == "STALE" or a.headcount.provenance.value == "STALE"]
     unknown = [a.location_id for a in assessments
@@ -99,6 +108,30 @@ def data_checks(weather: WeatherSnapshot, assessments: list[Assessment]) -> list
            f"{len(stale)} site(s) stale: {', '.join(stale[:8])}" if stale else "none", severity="warning"),
         _c("no_unknown_inputs", "No unknown headcounts or stock counts", "data", not unknown,
            f"{len(unknown)} site(s) unknown: {', '.join(unknown[:8])}" if unknown else "none", severity="warning"),
+        *source_checks(weather, sources, alerts),
+    ]
+
+
+_BAD_SOURCE = {"FAILING", "STALE", "DEGRADED"}
+
+
+def source_checks(weather: WeatherSnapshot, sources: list[dict] | None, alerts: list[dict] | None) -> list[Check]:
+    """External sources the run read from: failing or stale ones, and official alerts the forecast contradicts."""
+    if not sources:
+        return [_c("sources_healthy", "External sources are healthy", "data", True,
+                   "no live source service connected to this run", severity="warning")]
+    bad = [f"{h['id']} {h['status'].lower()}" + (f" ({h['last_error'][:80]})" if h.get("last_error") else "")
+           for h in sources if h.get("enabled") and h.get("status") in _BAD_SOURCE]
+    cold = [a for a in (alerts or []) if a.get("active") and a.get("relevance") == "cold"]
+    sev = getattr(weather.severity, "value", weather.severity)
+    clash = bool(cold) and sev == "NORMAL"
+    return [
+        _c("sources_healthy", "External sources are healthy", "data", not bad,
+           "; ".join(bad) if bad else f"{sum(1 for h in sources if h.get('enabled'))} enabled source(s) healthy",
+           severity="warning"),
+        _c("official_alerts_consistent", "Forecast agrees with official Delhi alerts", "data", not clash,
+           (f"{len(cold)} active official cold warning(s) ({cold[0]['event']}) but the forecast class is NORMAL"
+            if clash else f"{len(cold)} active cold warning(s); forecast {sev}"), severity="warning"),
     ]
 
 

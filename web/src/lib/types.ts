@@ -297,6 +297,14 @@ export interface CloudOperations {
   eventbridge: { rule: string; queue: string; runs: ScheduledRun[] } | null;
 }
 
+export interface OpsRoute { method: string; route: string; requests: number; errors_5xx: number; p50_ms: number | null; p95_ms: number | null }
+export interface OpsMetrics {
+  uptime_s: number; requests: number; errors_5xx: number; error_rate: number; events: Record<string, number>;
+  routes: OpsRoute[]; scope: string;
+  sign_in_limiter: { kind: string; shared: boolean; degraded: boolean };
+  agent_workflows_last_100: Record<string, number>;
+}
+
 export interface SourceHealth {
   id: string; name: string; publisher: string; url: string; kind: string; schedule_s: number; max_age_s: number;
   terms: string; enabled: boolean; disabled_reason: string | null; status: SourceStatus; provenance: Provenance;

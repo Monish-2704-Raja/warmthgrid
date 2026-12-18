@@ -66,6 +66,7 @@ ACTIVE_PLAN_STATES = {DispatchStatus.PROPOSED, DispatchStatus.APPROVED, Dispatch
 class Platform:
     def __init__(self, repo: Repository, weather: WeatherService):
         self.repo, self.weather = repo, weather
+        self.sources = None  # SourceService, attached by the app; agents read its health and alerts only
         self.listeners: list = []   # called with each AuditEvent (e.g. messaging system posts)
 
     # ------------------------------------------------------------------ audit

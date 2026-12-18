@@ -179,6 +179,8 @@ Latest results:
 - [docs/STATUS.md](docs/STATUS.md): what is done, evidence, next steps and blockers
 - [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md): the three-minute demo
 - [docs/TEST_REPORT.md](docs/TEST_REPORT.md) · [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) · [docs/HACKATHON_WRITEUP.md](docs/HACKATHON_WRITEUP.md)
+- [docs/OPERATIONS.md](docs/OPERATIONS.md): health and metrics, what each alert means, backup and a tested restore, incidents
+- [docs/AWS_DEPLOYMENT_GUIDE.md](docs/AWS_DEPLOYMENT_GUIDE.md) · [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)
 
 ## Repository layout
 

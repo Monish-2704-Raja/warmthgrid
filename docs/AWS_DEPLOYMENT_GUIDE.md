@@ -75,8 +75,10 @@ Before anything is created, the team must approve it and check cost. Steps a tea
 6. Verify for real before calling it deployed: open the site, sign in, run the full dispatch flow, check items in DynamoDB, an object in S3 after a scheduled run, an SNS email, and the EventBridge Scheduler's last invocation.
 
 What the template grants (least privilege):
-- API Lambda: table read/write, its two secrets, `bedrock:InvokeModel` on one model, invoke the worker, `s3:PutObject` on `plans/*` only, `sns:Publish` on the alert topic only.
+- API Lambda: table read/write, `dynamodb:UpdateItem` only on `RATE#` keys (the shared sign-in limit), its two secrets, `bedrock:InvokeModel` on one model, invoke the worker, `s3:PutObject` on `plans/*` only, `sns:Publish` on the alert topic only.
 - Scheduled Lambda: `s3:PutObject` on `snapshots/*`, `sns:Publish` on the alert topic.
 - The bucket denies non-TLS access and blocks all public access.
 
-Known gaps before a real deployment: no WAF, per-process sign-in rate limits (not shared across Lambdas), and the 3 Trivy findings accepted in `.trivyignore.yaml` (customer-managed KMS keys) need revisiting.
+Monitoring in the template: CloudWatch alarms on API errors, 5xx, p95 latency, throttles, the worker and scheduled Lambdas, plus log metric filters for source refresh failures, refused sign-ins and a degraded shared limiter. All notify the alert topic. See [OPERATIONS.md](OPERATIONS.md) for what each one means.
+
+Known gaps before a real deployment: no WAF, and the 3 Trivy findings accepted in `.trivyignore.yaml` (customer-managed KMS keys) need revisiting. Sign-in rate limits are now shared across Lambdas through DynamoDB.

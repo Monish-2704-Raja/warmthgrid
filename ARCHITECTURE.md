@@ -178,7 +178,8 @@ The older single-agent explainer (`engines/agent.py`) still serves the per-page 
 
 ## Security model
 
-- **Authentication:** the app owns its accounts. Passwords are hashed with scrypt (salted, memory-hard). TOTP two-step verification is required for admins and coordinators, and one-time recovery codes are issued. Sessions are server-side, revocable, and kept in an httpOnly cookie on the web server. Repeated failed sign-ins lock the account, and sign-in is rate-limited.
+- **Authentication:** the app owns its accounts. Passwords are hashed with scrypt (salted, memory-hard). TOTP two-step verification is required for admins and coordinators, and one-time recovery codes are issued. Sessions are server-side, revocable, and kept in an httpOnly cookie on the web server. Repeated failed sign-ins lock the account, and sign-in is rate-limited per client. With DynamoDB storage the limit is shared by every instance through the table (`app/services/ratelimit.py`).
+- **Operations:** `/v1/ops/metrics` gives each instance's request, error and latency figures per route. In AWS, CloudWatch alarms and log metric filters (template) notify the SNS alert topic. Sources that fail twice in a row raise an SNS alert themselves. `app/ops/backup.py` backs up and restores both stores and checks the read-back. See `docs/OPERATIONS.md`.
 - **Private API:** only the Next.js server talks to the API, and it adds `X-Internal-Key`. Without that key the API answers 404. Every `/v1` data route also needs a session.
 - **Roles (RBAC):** viewer, field volunteer, coordinator and admin, checked on the server for every action. The agents act with the coordinator's permissions but have no tool that writes data.
 - **Cedar (second layer):** each role check also evaluates `backend/app/security/policies/warmthgrid.cedar` (deny by default, typed schema). Both must allow; denials are audited as `authz.denied`.

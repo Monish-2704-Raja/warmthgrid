@@ -76,6 +76,9 @@ Earlier findings SR-01 to SR-06 are in git history. The demo role header and Cog
 | SR-12 | Low | A fixed internal key was committed in the Playwright config (see gitleaks above). | **Fixed** going forward. It was a test-only value. |
 | SR-13 | Low | An `assert` guarded the robust plan's base solve (Bandit B101). | **Fixed.** |
 | SR-14 | Info | Local-only settings (DynamoDB Local and local Lambda endpoints, Ollama) could leak into a cloud configuration. | **Guarded.** Refused when `WG_ENV=aws`. |
+| SR-15 | Medium | The sign-in rate limit was counted in each process, so several API instances each allowed the full limit. | **Fixed (18 Dec).** With DynamoDB storage the count is shared through the table (`app/services/ratelimit.py`): a conditional `ADD` per client and window, IP addresses hashed, items expired by TTL. If the table is unreachable it falls back to the in-process limit, never to no limit, and logs an error that a CloudWatch alarm watches. IAM allows `UpdateItem` only on `RATE#` keys. Tested with two instances sharing one count on DynamoDB Local. |
+| SR-16 | Medium | One unverified field report could raise a site's expected demand (22 to 991 in the test) and draw blankets with no warning. | **Flagged (18 Dec).** The Verifier's `demand_verified` check names every site receiving blankets whose headcount comes only from an unverified report. Found while writing evaluation case `conflict-unverified-surge`. |
+| SR-17 | Low | Backups hold password hashes, TOTP secrets and session hashes. | **Handled.** `app/ops/backup.py` writes folders 0700 and files 0600, `backups/` is git-ignored, and a restore never overwrites existing data. Store backups encrypted. |
 
 ## Infrastructure (template; not deployed)
 
@@ -87,7 +90,7 @@ Earlier findings SR-01 to SR-06 are in git history. The demo role header and Cog
 
 ## Residual risks
 
-- **Rate limiting:** limits are kept in each process's memory. With more than one instance, a shared store such as DynamoDB or Redis is needed.
+- **Rate limiting:** shared through DynamoDB when the app runs on DynamoDB (SR-15). It uses a fixed window, so up to twice the limit can pass across a window boundary; per-account lockout still applies. Local JSON storage keeps the per-process limit.
 - **No WAF:** API Gateway throttling is the only edge protection.
 - **Audit log:** it lives in the same table the API writes to. For tamper evidence, stream it to a separate account or to S3 Object Lock.
 - **Model output can still be wrong** in ways the checks don't catch: wrong comparisons or contradictory reasoning. People must read the plan, not the summary.

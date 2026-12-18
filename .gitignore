@@ -19,3 +19,7 @@ infra/.aws-sam/
 
 # LocalStack auth token (never commit)
 infra/local/.localstack.env
+
+# Backups hold password hashes and TOTP secrets
+backups/
+backend/backups/
