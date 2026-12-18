@@ -364,7 +364,9 @@ class WorkflowEngine:
         failed = [c for c in checks if not c.passed]
         return VerifierComment(comment=("All code checks passed." if not failed else
                                         f"{len(failed)} of {len(checks)} code checks did not pass."),
-                               concerns=[f"{c.label}: {c.detail}"[:200] for c in failed[:5]])
+                               # a check that caught an action claim quotes it; never repeat injected text
+                               concerns=[V._ACTION_CLAIM.sub("[action claim removed]", f"{c.label}: {c.detail}")[:200]
+                                         for c in failed[:5]])
 
 
 class _Recorder:

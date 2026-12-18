@@ -34,7 +34,7 @@ Status words: **Verified locally** means implemented, run and tested on this Mac
 | Real tool calls, typed validated outputs, bounded turns/tools/time, retry, cancel | Verified locally | `test_workflow.py`; recorded events |
 | Labelled deterministic fallback | Verified locally | Every fallback step says so on screen and in events |
 | Traces persisted, Command Centre shows recorded events only | Verified locally | `command.spec.ts` compares on-screen rows with stored events |
-| Agent evaluation | Verified locally | 35/35 deterministic; Qwen result in TEST_REPORT |
+| Agent evaluation | Verified locally | Deterministic 35/35. Qwen3 4B 34/35; the failure was fixed and the re-run passes ([AGENT_EVALUATION.md](docs/AGENT_EVALUATION.md)) |
 | Bedrock / SageMaker providers | Not run | Code path for Bedrock exists; SageMaker is interface only; no AWS account |
 
 ### Demand and optimisation
@@ -59,7 +59,7 @@ Status words: **Verified locally** means implemented, run and tested on this Mac
 ### Quality
 | Criterion | Status | Evidence |
 |---|---|---|
-| Backend suite | Verified locally | 265 passed, 5 skipped (18 Dec) |
+| Backend suite | Verified locally | 266 passed, 5 skipped (18 Dec) |
 | Browser suite with axe | Verified locally | 49 passed, 1 skipped (18 Dec) |
 | Security scans | Verified locally | Bandit, pip-audit, npm audit, cfn-lint, gitleaks |
 | Load test | Verified locally | 20 users for 60 s, 0 failures, p95 66 ms (one local process) |

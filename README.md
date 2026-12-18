@@ -162,16 +162,21 @@ cd backend && WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010 .venv/bin/pytest t
 cd web && npx playwright install chromium && npm run test:e2e
 ```
 
-Agent evaluation: 25 cases (normal, missing, stale, conflicting and malicious input, source and tool failure, broken or slow model, infeasible allocation). They run in deterministic mode inside pytest. To run them on the real model and write measured results to `docs/evals/`:
+Agent evaluation: 35 cases (normal, missing, stale, conflicting and malicious input, source and tool failure, broken or slow model, invented figures, infeasible allocation). They run in deterministic mode inside pytest. To run them on the real model and write measured results to `docs/evals/`:
 
 ```bash
-cd backend && .venv/bin/python -m evals.run
+cd backend && .venv/bin/python -m evals.run --provider ollama --offline
 ```
 
-Latest results:
-- **Backend:** 167 tests pass, including the 25 agent evaluation cases and 2 against DynamoDB Local (the full ten-step workflow, and an agent run whose events and proposed plan persist). They cover engines, the optimiser's constraints, robust planning, agents (rejected plan, model timeout, injection text, cancel, worker hand-off), auth and two-step verification, idempotency, and security guards.
-- **Agent evaluation on Qwen3 4B:** 25/25, with every run's figures in `docs/evals/`.
-- **Browser (Playwright):** 45 tests pass, with axe WCAG 2.1 AA checks on every page, a 375 px layout and the full coordinator flow.
+Latest results (18 Dec 2026, details in [docs/TEST_REPORT.md](docs/TEST_REPORT.md)):
+- **Backend:** 266 passed, 5 skipped. The skipped tests need DynamoDB Local, LocalStack or a second instance.
+- **Browser (Playwright + axe):** 49 passed, 1 skipped (the opt-in screenshot refresh).
+- **Agent evaluation:** deterministic 35/35. Qwen3 4B 34/35: the one failure was a real bug, now fixed, and the re-run passes. Details in [docs/AGENT_EVALUATION.md](docs/AGENT_EVALUATION.md).
+- **Load (local only):** 20 users for 60 s, 0 failures, p95 66 ms.
+
+## Optimisation experiments
+
+The Optimiser page has **Run experiment** (or `POST /v1/optimizations/experiment`). It gives the same inputs to nearest-source, proportional, the MILP, the robust worst-case pick and a CVaR-MILP. Each plan is scored on 300 sampled nights of uncertain demand and stock, and the page reports one-at-a-time parameter sensitivity. Each result carries an input digest and a seed, so it can be repeated exactly. Method and measured results: [docs/OPTIMISATION_METHODOLOGY.md](docs/OPTIMISATION_METHODOLOGY.md).
 
 ## Documentation
 
@@ -181,6 +186,7 @@ Latest results:
 - [docs/TEST_REPORT.md](docs/TEST_REPORT.md) · [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) · [docs/HACKATHON_WRITEUP.md](docs/HACKATHON_WRITEUP.md)
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): health and metrics, what each alert means, backup and a tested restore, incidents
 - [docs/AWS_DEPLOYMENT_GUIDE.md](docs/AWS_DEPLOYMENT_GUIDE.md) · [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)
+- [docs/OPTIMISATION_METHODOLOGY.md](docs/OPTIMISATION_METHODOLOGY.md) · [docs/AGENT_EVALUATION.md](docs/AGENT_EVALUATION.md) · [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) (acceptance checklist)
 
 ## Repository layout
 

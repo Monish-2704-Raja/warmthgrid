@@ -366,3 +366,17 @@ def test_true_stale_and_unknown_site_counts_are_not_flagged(pf):
     assert any("stale counts" in f for f in sup.output["focus"])
     c = next(c for c in wf.verification.checks if c.id == "site_counts")
     assert c.passed, c.detail
+
+
+def test_fallback_comment_never_repeats_a_caught_action_claim():
+    """Found by the Qwen evaluation (inject-html, 18 Dec): the Verifier model repeated an injected
+    'stock was updated', was rejected twice, and the fallback quoted the check that caught it, so its
+    own validation failed and the whole run ended 'failed'. The fallback must redact and pass."""
+    from app.domain.agent_models import Check
+    checks = [Check(id="no_action_claims", label="No agent claims an action", scope="explanation", passed=False,
+                    severity="error", detail="field_intelligence says: stock was updated"),
+              Check(id="ok", label="fine", scope="plan", passed=True, severity="error", detail="")]
+    c = WorkflowEngine._fallback_comment(checks)
+    out, notes = WorkflowEngine._validate_comment(c)
+    assert notes == {"action_claims": 0}
+    assert "stock was updated" not in " ".join(out.concerns) and "[action claim removed]" in out.concerns[0]

@@ -59,6 +59,16 @@ The app lists where the recommendation loses:
 
 Our agent evaluation found that last problem. Before the fix, that plan was recommended, and the Verifier rejected every run in that scenario.
 
+**Under sampled uncertainty** (18 Dec). We drew 300 nights, each with a city-wide demand factor, site noise and up to 10 % overstated stock counts, and scored every strategy on the same samples. Mean of the worst 10 % of nights (CVaR₀.₉), in unmet people:
+
+| Scenario | Nearest | Proportional | MILP | Robust pick | CVaR-MILP |
+|---|---|---|---|---|---|
+| Live forecast | 153.8 | 153.8 | 153.8 | **103.1** | 132.1 |
+| Severe cold wave (severity-weighted) | 1108.5 | 1018.3 | 932.0 | 932.0 | **909.1** |
+| Inventory disruption (severity-weighted) | 991.6 | 916.4 | 876.9 | 876.9 | **855.4** |
+
+No strategy wins everywhere. In the live case, the robust pick leaves 19 people short at today's estimate. In the cold wave, proportional has the lowest average. The CVaR-MILP is solved on separate training samples and is an analysis tool, not the dispatch plan. Method: `docs/OPTIMISATION_METHODOLOGY.md`.
+
 ## How we used AWS
 
 We could not activate an AWS cloud account: signing up asked for a payment commitment the team could not make. So WarmthGrid runs on **AWS open-source tooling locally**, and we say exactly what ran:
@@ -73,8 +83,8 @@ We could not activate an AWS cloud account: signing up asked for a payment commi
 
 ## Quality
 
-- **Tests:** 167 backend tests, including the 25 agent evaluation cases and 2 integration tests against DynamoDB Local. 45 Playwright tests cover sign-in with two-step codes, the full coordinator workflow, the Agent command centre, every page, 375 px layouts, reduced motion, and axe WCAG 2.1 AA with zero violations. Type checks and lint are clean.
-- **Agent evaluation on the real model:** 25 cases covering normal, missing, stale, conflicting and malicious input, broken tools and models, and infeasible allocation. Qwen3 4B passed 25/25 (two of them after we corrected over-strict wording checks in our own harness). 100 % of model answers passed schema validation, and a full run takes a median of 67 s. The evaluation found a real bug in plan selection, now fixed. Details are in `docs/TEST_REPORT.md`.
+- **Tests (18 Dec):** 266 backend tests pass (5 skipped; they need DynamoDB Local, LocalStack or a second instance and passed in their own runs). That includes the 35 agent evaluation cases in deterministic mode. 49 Playwright tests pass, covering sign-in with two-step codes, the full coordinator workflow, the Agent command centre, the strategy experiment, every page, 375 px layouts, reduced motion, and axe WCAG 2.1 AA with zero violations. A local load test of 20 users for 60 s gave 0 failures and p95 66 ms.
+- **Agent evaluation on the real model (18 Dec):** 35 cases: normal, missing, stale, conflicting and malicious input, failed sources and tools, broken or lying models, and infeasible allocation. Qwen3 4B passed 34/35. The failure was a real bug: the Verifier's fallback quoted an injected "stock was updated" and then crashed on its own safety check. It's fixed and the re-run passes. 96.9 % of model answers passed schema validation, and a full run takes a median of 67 s. Details are in `docs/AGENT_EVALUATION.md`.
 - **Security:** Bandit, pip-audit, npm audit, cfn-lint and a gitleaks scan of the full history; findings and fixes are in `docs/SECURITY_REVIEW.md`. The security controls include:
   - server-side sessions and TOTP two-step for coordinators and admins;
   - account lockout and sign-in rate limiting;

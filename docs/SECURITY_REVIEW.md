@@ -60,7 +60,7 @@ CI runs gitleaks over the full history, Bandit, pip-audit, npm audit, Trivy conf
 - **Verdict:** the Verifier's verdict comes from 15 code checks. A model's text can't change it.
 - **Claims:** invented numbers, wrong site counts and claims that something was approved, dispatched or delivered are flagged.
 - **Proposing a plan:** only a run that passed its checks can be proposed, and only by a coordinator. The plan is checked again against current stock first, and approval is a separate human step.
-- **Evaluation:** 25 cases, including 4 prompt-injection cases, run in CI (`tests/test_evals.py`). Results on the real model are in `docs/evals/`.
+- **Evaluation:** 35 cases, including 6 prompt-injection cases (field notes, the goal and an official-looking alert headline), run in CI (`tests/test_evals.py`). Results on the real model are in `docs/evals/`.
 
 ## Findings
 
