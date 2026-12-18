@@ -46,3 +46,4 @@ public/maplibre/
 /.next-build
 /.next-e2e
 /.next-sam
+!.env.example

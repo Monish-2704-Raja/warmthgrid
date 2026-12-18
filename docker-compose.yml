@@ -1,19 +1,31 @@
-# Full local stack without AWS credentials: docker compose up --build
+# Full local stack in containers, no AWS account: the API is private (internal network only) and
+# only the web server can reach it, with the internal key. Ollama runs on the host.
+#
+#   export WG_INTERNAL_API_KEY=$(openssl rand -hex 32)
+#   export WG_DEMO_USER_PASSWORD='choose-a-local-test-password'
+#   docker compose up --build        # then open http://localhost:3000
 services:
   api:
     build: ./backend
-    ports: ["8787:8787"]
+    expose: ["8787"]                 # not published to the host
     environment:
-      WG_CORS_ORIGINS: http://localhost:3000
-      WG_AGENT_MODE: deterministic
+      WG_INTERNAL_API_KEY: ${WG_INTERNAL_API_KEY:?set WG_INTERNAL_API_KEY (see the comment at the top)}
+      WG_SEED_DEMO_USERS: "true"
+      WG_DEMO_USER_PASSWORD: ${WG_DEMO_USER_PASSWORD:?set WG_DEMO_USER_PASSWORD (see the comment at the top)}
+      WG_MODEL_PROVIDER: ${WG_MODEL_PROVIDER:-ollama}
+      WG_OLLAMA_HOST: http://host.docker.internal:11434
+    extra_hosts: ["host.docker.internal:host-gateway"]
     volumes: [api-data:/srv/.data]
     restart: unless-stopped
   web:
-    build:
-      context: ./web
-      args: { NEXT_PUBLIC_API_URL: "http://localhost:8787" }
-    ports: ["3000:3000"]
-    depends_on: [api]
+    build: ./web
+    ports: ["127.0.0.1:${WG_WEB_PORT:-3000}:3000"]
+    environment:
+      WG_API_URL: http://api:8787
+      WG_INTERNAL_API_KEY: ${WG_INTERNAL_API_KEY:?set WG_INTERNAL_API_KEY}
+      WG_INSECURE_COOKIES: "true"   # plain http on localhost; remove behind HTTPS
+    depends_on:
+      api: { condition: service_healthy }
     restart: unless-stopped
 volumes:
   api-data:

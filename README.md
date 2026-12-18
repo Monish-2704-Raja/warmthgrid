@@ -140,8 +140,15 @@ cd backend && WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010 .venv/bin/pytest t
 cd web && npx playwright install chromium && npm run test:e2e
 ```
 
+Agent evaluation: 25 cases (normal, missing, stale, conflicting and malicious input, source and tool failure, broken or slow model, infeasible allocation). They run in deterministic mode inside pytest. To run them on the real model and write measured results to `docs/evals/`:
+
+```bash
+cd backend && .venv/bin/python -m evals.run
+```
+
 Latest results:
-- **Backend:** 136 tests pass, including 2 against DynamoDB Local (the full ten-step workflow, and an agent run whose events and proposed plan persist). They cover engines, the optimiser's constraints, robust planning, agents (rejected plan, model timeout, injection text, cancel, worker hand-off), auth and two-step verification, idempotency, and security guards.
+- **Backend:** 167 tests pass, including the 25 agent evaluation cases and 2 against DynamoDB Local (the full ten-step workflow, and an agent run whose events and proposed plan persist). They cover engines, the optimiser's constraints, robust planning, agents (rejected plan, model timeout, injection text, cancel, worker hand-off), auth and two-step verification, idempotency, and security guards.
+- **Agent evaluation on Qwen3 4B:** 25/25, with every run's figures in `docs/evals/`.
 - **Browser (Playwright):** 45 tests pass, with axe WCAG 2.1 AA checks on every page, a 375 px layout and the full coordinator flow.
 
 ## Documentation
@@ -154,8 +161,8 @@ Latest results:
 ## Repository layout
 
 ```
-backend/   FastAPI app, engines, agents (Strands), repository (memory | DynamoDB), Lambda handlers, pytest
+backend/   FastAPI app, engines, agents (Strands), repository (memory | DynamoDB), Lambda handlers, pytest, evals/
 web/       Next.js app (Tailwind v4, Motion, ECharts, MapLibre), Playwright e2e
 infra/     AWS SAM template, samconfig, local/ (DynamoDB Local compose file, local template script)
-docs/      status, benchmarks, screenshots, test report, security review, demo script, write-up
+docs/      status, benchmarks, agent evaluation results, screenshots, test report, security review, demo script, write-up
 ```

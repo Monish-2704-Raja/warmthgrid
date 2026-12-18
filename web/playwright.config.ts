@@ -1,15 +1,18 @@
+import { randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 
 /**
  * End-to-end tests drive the real Next.js UI against the real FastAPI backend.
  * They start their own isolated pair of servers (in-memory storage, seeded test
- * accounts, deterministic agent) on ports 8788/3001, so they never touch a
+ * accounts, deterministic agent) on ports 8788/3011, so they never touch a
  * developer's running app or data.
  */
 export const E2E_PASSWORD = process.env.E2E_PASSWORD ?? "E2e-Only-Passw0rd!";
-const KEY = "e2e-internal-key-0123456789abcdefghijklmnop";
+// Fresh per run: set once in the main process, inherited by workers and both test servers.
+process.env.WG_E2E_INTERNAL_KEY ??= randomBytes(32).toString("hex");
+const KEY = process.env.WG_E2E_INTERNAL_KEY;
 const API_PORT = 8788;
-const WEB_PORT = 3001;
+const WEB_PORT = 3011; // 3001 is sam local start-lambda
 export const WEB = `http://localhost:${WEB_PORT}`;
 
 export default defineConfig({

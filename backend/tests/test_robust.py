@@ -77,3 +77,21 @@ def test_robust_api(client):
     assert client.post("/v1/optimizations/robust", json={}, headers=VIEWER).status_code == 403
     r = client.post("/v1/optimizations/robust", json={}, headers=COORD)
     assert r.status_code == 201 and r.json()["data"]["recommended"].startswith("optimised_")
+
+
+@pytest.mark.parametrize("scenario", ["LIVE", "A", "B", "C"])
+def test_recommended_plan_never_takes_more_than_sources_can_spare_now(pf, scenario):
+    """A plan solved for low demand can assume shelters need less than they do now. It must not be
+    recommended then, or the Verifier's supply_current check rejects every agent run (found by the
+    evaluation set in scenario C)."""
+    if scenario != "LIVE":
+        pf.set_scenario(C, scenario)
+    r = pf.robust_plan(C, [])
+    assert r.recommended_run_id
+    run = pf.repo.get_run(r.recommended_run_id)
+    _, now = pf.assessments()
+    surplus = {a.location_id: a.surplus for a in now}
+    out: dict[str, int] = {}
+    for ln in run.optimised.lines:
+        out[ln.source_id] = out.get(ln.source_id, 0) + ln.quantity
+    assert all(v <= surplus[k] for k, v in out.items()), out

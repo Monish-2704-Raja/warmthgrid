@@ -122,11 +122,25 @@ def analyse(assess_at: Callable[[float], list[Assessment]], s: OperationalSettin
             base_result = r
         plans.append((f"optimised_{lvl}", f"WarmthGrid MILP, solved for {lvl} demand", "optimised", lvl, run_id,
                       not r["fallback_used"], r["optimised"].lines))
-    assert base_result is not None
+    if base_result is None:  # LEVELS always includes "base"; fail loudly rather than run under python -O without it
+        raise RuntimeError("robust analysis needs a base-demand solve")
     for key, label in (("nearest", "Nearest-source (base demand)"), ("proportional", "Proportional (base demand)")):
         plans.append((key, label, key, "base", None, False, base_result["baselines"][key].lines))
 
     outcomes = {pid: {lvl: outcome(lines, at[lvl]) for lvl in LEVELS} for pid, *_, lines in plans}
+
+    # A plan can only be dispatched tonight if no source gives away more than it can spare at the current (base)
+    # estimate: a plan solved for low demand may assume shelters need less than they do now. The Verifier's
+    # supply_current check applies the same rule, so an infeasible pick would be rejected every time.
+    surplus_now = {a.location_id: a.surplus for a in at["base"]}
+    over_now: dict[str, list[str]] = {}
+    for pid, *_, lines in plans:
+        out: dict[str, int] = {}
+        for ln in lines:
+            out[ln.source_id] = out.get(ln.source_id, 0) + ln.quantity
+        bad = [f"{k}: {v} > {surplus_now.get(k, 0)}" for k, v in sorted(out.items()) if v > surplus_now.get(k, 0)]
+        if bad:
+            over_now[pid] = bad
     best_at = {lvl: max(o[lvl].severity_weighted_coverage_pct for o in outcomes.values()) for lvl in LEVELS}
 
     cands: list[Candidate] = []
@@ -134,7 +148,8 @@ def analyse(assess_at: Callable[[float], list[Assessment]], s: OperationalSettin
         o = outcomes[pid]
         worst = min(LEVELS, key=lambda lv: (o[lv].severity_weighted_coverage_pct, -o[lv].people_uncovered))
         cands.append(Candidate(
-            id=pid, label=label, kind=kind, solved_at=solved_at, run_id=run_id, dispatchable=dispatchable,
+            id=pid, label=label, kind=kind, solved_at=solved_at, run_id=run_id,
+            dispatchable=dispatchable and pid not in over_now,
             blankets_moved=sum(ln.quantity for ln in lines),
             blanket_km=round(sum(ln.quantity * ln.distance_km for ln in lines), 1), routes=len(lines),
             outcomes={lv: o[lv] for lv in LEVELS}, worst_swc_pct=o[worst].severity_weighted_coverage_pct,
@@ -158,9 +173,15 @@ def analyse(assess_at: Callable[[float], list[Assessment]], s: OperationalSettin
         rationale = (f"{rec.label} keeps severity-weighted coverage at or above {rec.worst_swc_pct}% at every demand "
                      f"level (worst case at {rec.worst_level} demand, {rec.worst_people_uncovered} people uncovered), "
                      f"moving {rec.blankets_moved} blankets over {rec.blanket_km} blanket-km.")
+    for pid, bad in over_now.items():
+        c = next(x for x in cands if x.id == pid)
+        if c.kind == "optimised":
+            caveats.append(f"{c.label} is not recommended: at the current estimate it takes more than some sources "
+                           f"can spare ({'; '.join(bad)}).")
     if rec is not None and best.id != rec.id:
-        caveats.append(f"{best.label} has a better worst case ({best.worst_swc_pct}% vs {rec.worst_swc_pct}%) but is a "
-                       "baseline, not a solved plan; consider it before approving.")
+        why = ("takes more than some sources can spare at the current estimate" if best.id in over_now
+               else "is a baseline, not a solved plan; consider it before approving")
+        caveats.append(f"{best.label} has a better worst case ({best.worst_swc_pct}% vs {rec.worst_swc_pct}%) but {why}.")
     for c in cands:
         if c.id != (rec.id if rec else None) and rec is not None:
             better = [lv for lv in LEVELS if c.outcomes[lv].severity_weighted_coverage_pct >

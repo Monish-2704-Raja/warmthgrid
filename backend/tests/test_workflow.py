@@ -355,3 +355,14 @@ def test_worker_failure_to_start_is_recorded(pf, monkeypatch):
     monkeypatch.setattr(eng, "_invoke_worker", boom)
     wf = eng.start(COORD, WorkflowRequest())
     assert wf.status == "failed" and "could not start the agent worker" in wf.error
+
+
+def test_true_stale_and_unknown_site_counts_are_not_flagged(pf):
+    """The deterministic Supervisor says 'N sites with stale counts'. That is true, so the site-count check
+    must accept it (the evaluation set found it flagged as a mismatch on every fallback run)."""
+    wf = WorkflowEngine(pf, Settings(env="test", model_provider="deterministic", weather_offline=True,
+                                    agent_inline=True)).start(COORD, WorkflowRequest())
+    sup = next(s for s in wf.steps if s.step == "supervisor")
+    assert any("stale counts" in f for f in sup.output["focus"])
+    c = next(c for c in wf.verification.checks if c.id == "site_counts")
+    assert c.passed, c.detail

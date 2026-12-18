@@ -1,0 +1,3 @@
+# Dummy key for the isolated Playwright test servers (ports 8788/3011), committed in 5c7c89c and
+# replaced by a per-run random key. It never protected anything real. History is not rewritten.
+5c7c89c2e7fe62862f95fa0029d178ee3f340161:web/playwright.config.ts:generic-api-key:10

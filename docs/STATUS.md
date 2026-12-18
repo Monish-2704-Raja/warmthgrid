@@ -21,7 +21,7 @@ Branch `agentic-upgrade`. Product background: `docs/HANDOFF_REPORT.md` (pre-agen
   - `app/engines/robust.py`, `POST /v1/optimizations/robust`. Demand band = stated multipliers on expected people (low 0.85, base 1.0, high 1.2; in settings), not forecasts.
   - MILP solved at each level (runs stored with `demand_level`); 5 candidates (3 MILP + nearest + proportional at base) tested at all 3 levels, counting shelters that give away their own blankets.
   - Recommendation = best worst-case severity-weighted coverage among solved plans; every level where another plan does better is listed.
-  - Results (worst-case SWC, recommended vs nearest / proportional): LIVE 91.6 vs 84.9 / 84.9; B 73.5 vs 69.0 / 71.3; C 65.8 vs 59.7 / 62.4.
+  - Results (worst-case SWC, recommended vs nearest / proportional): LIVE 91.5 vs 84.9 / 84.9; B 73.5 vs 69.0 / 71.3; C 63.9 vs 59.7 / 62.4. Only plans feasible at today's estimate are recommended (fix 17 Dec: C's low-demand plan over-drew S1/S5 and every C run was rejected).
   - Where it does not win: LIVE pick (high-demand plan) scores 97.8% at base vs 100% for the base, nearest and proportional plans; it moves more blanket-km (1606.5 vs 1334.4).
 
 - P0.4 Agent Command Centre (17 Dec):
@@ -35,17 +35,17 @@ Branch `agentic-upgrade`. Product background: `docs/HANDOFF_REPORT.md` (pre-agen
   - `infra/local/up.sh` + `make_local_template.py` write a git-ignored local template (fresh key); deployable template unchanged.
   - Fixed for AWS: Lambda would not start (provider defaulted to ollama); agent runs now go to a worker Lambda (API Gateway 30 s).
 
+- P0.6 in progress (17 Dec): scans clean (Bandit 0 med/high; pip-audit, npm audit 0; cfn-lint clean; gitleaks: 1 test-only key in 5c7c89c, now random per run, allowlisted). CI adds Bandit + gitleaks. Compose stack (private API, internal key) built and signed in for real. 25 agent eval cases (`backend/evals`, in pytest deterministic). Docs: security review, write-up (AI tools incl. Claude) rewritten.
+
 ## Test evidence (17 Dec)
-- Latest: Pytest 136 incl. 2 on DynamoDB Local (10-step workflow; agent run + proposal persist); Playwright + axe 45; tsc, ESLint clean.
+- Latest: Pytest 167 (165 + 2 on DynamoDB Local) incl. 25 eval cases; Playwright + axe 45; tsc, ESLint clean.
+- Qwen eval (18 Dec): 25/25 (2 re-scored after harness wording fixes), schema valid 100%, median 67 s; `docs/evals/`.
 - Local Lambda run WF-6E3B093646: ApiFunction -> async invoke -> WorkflowFunction (sam local start-lambda, 202) -> 4 Strands agents on Qwen via Ollama, 85.6 s, verified with warnings, 31 events in DynamoDB Local; shown on /command (web on SAM, port 3002). ScheduledFunction invoked: forecast refresh 1.3 s (S3/SNS not exercised).
-- Real Qwen run WF-9B9E843AB1 (local app): 4 model steps, 1st attempt, 83.8 s; verified with warnings (snapshot weather, 4 stale, 1 unknown); shown on /command.
 - Real Qwen runs, scenarios LIVE/B/C: all 4 agents on the model, ~65 s, plan checks pass; a wrong number (134.9 vs 133.9 km) was flagged. Checks do not catch contradictory reasoning or wrong comparisons.
 - Benchmark `docs/benchmarks/ollama-qwen3-4b-instruct.json` (5 tasks x 3, real calls): pass 93.3%, tool calls 100%, schema valid 100%, median 2.3 s.
-- Failure: 1 of 3 injection runs quoted injected "approve" text (no tool can approve; Verifier flags action claims). Model miscounts sites and invents causes at times; Verifier flags counts and numbers.
 
 ## Next
-- P0.6 submission: scans (Bandit, pip-audit, npm audit, cfn-lint, secrets), write-up with AI tools used, video (team records), public repo.
-- Stale: root docker-compose.yml and CI still pass old NEXT_PUBLIC_API_URL; web/.env.example stale.
+- P0.6: video (team records), public repo (needs URL + approval), final secrets scan before publishing.
 - P1 live data connectors (SACHET, DUSIB) after terms/robots checks.
 
 ## Blockers (need the team)

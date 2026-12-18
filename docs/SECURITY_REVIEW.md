@@ -1,49 +1,86 @@
 # Security review
 
-Scope: `backend/app` (API, auth, dispatch workflow, repository), `web/src` (API client, rendering), `infra/template.yaml`, CI and container files. Method: automated scans, then manual review of authentication, authorisation, input handling and infrastructure. Date: 17 Dec 2026.
+**Scope:**
+- `backend/app`: API, sign-in, sessions, agents, dispatch workflow, repository.
+- `web/src`: server-side proxy, middleware, rendering.
+- `infra/template.yaml`, the local AWS tooling in `infra/local`, the Dockerfiles, `docker-compose.yml` and CI.
 
-## Automated scans
+**Method:** automated scans, then manual review of authentication, authorisation, input handling, agent safety and infrastructure. **Last run:** 17 Dec 2026.
+
+Nothing is deployed, so nothing has been tested against a live AWS environment. No external penetration test has been done.
+
+## Automated scans (17 Dec)
 
 | Tool | Result |
 |---|---|
-| bandit (`-ll`, backend/app) | No medium or high findings |
-| pip-audit (backend/requirements.txt) | No known vulnerabilities |
-| npm audit (production deps) | 1 high (postcss ≤ 8.5.22 via Next) → **fixed** with an npm `overrides` pin to postcss 8.5.35; now 0 |
-| cfn-lint (SAM template) | 1 warning (missing UpdateReplacePolicy on S3) → **fixed**; now clean |
-| Secrets grep | Only moto's dummy `testing` credentials in a test file |
+| Bandit (`backend/app`, all severities) | 0 medium or high. 3 low: two false positives (B105 on the strings `"verified"` and a UI message), and one real one (B101, an `assert` that would disappear under `python -O`), which is **fixed** with an explicit check. |
+| pip-audit (`backend/requirements.txt`) | No known vulnerabilities |
+| npm audit (all web dependencies) | 0 vulnerabilities |
+| cfn-lint and `sam validate --lint` | Clean |
+| gitleaks, full git history and working tree | 1 finding: a dummy internal key for the isolated Playwright test servers, committed in `5c7c89c`. It never protected anything real. It is now generated freshly on every run, and the old commit is listed in `.gitleaksignore` (history is not rewritten). The other 38 hits are in git-ignored build output and local data (`.next*`, `.aws-sam`, `backend/.data`), none of which is committed. |
 
-CI runs pip-audit, npm audit and Trivy config scanning on every push.
+CI runs gitleaks over the full history, Bandit, pip-audit, npm audit, Trivy config scanning and the SAM lint on every push.
+
+## How access works
+
+- **Accounts and passwords:**
+  - The app holds its own accounts.
+  - Passwords are hashed with scrypt (salted, memory-hard).
+  - Admins create accounts, and a new account must change its password at first sign-in.
+- **Two-step verification:**
+  - TOTP is required for admins and coordinators (`WG_MFA_REQUIRED_ROLES`).
+  - A code can't be reused within its time window.
+  - Single-use recovery codes are issued.
+  - An admin can reset another user's two-step.
+- **Brute force:** after 5 failed sign-ins an account locks for 15 minutes. Each client is also limited to 20 attempts per 15 minutes.
+- **Sessions:**
+  - Sessions are stored on the server; the database holds only a hash of each token.
+  - They expire after 30 minutes idle or 12 hours in total.
+  - They can be revoked, and sign-out ends them.
+  - The browser holds the token only in an `httpOnly`, `SameSite=Strict` cookie, set by the Next.js server and `Secure` behind HTTPS.
+- **Private API:**
+  - The browser never talks to the API. The Next.js server forwards requests and adds `X-Internal-Key`, and the API answers 404 to any request without it.
+  - Every `/v1` data route also needs a session; `/health` is the only open route.
+- **CSRF:** state-changing requests must come from the app's own origin and carry `X-Requested-With: warmthgrid`, which a foreign site can't send without failing a CORS preflight.
+- **Roles:** viewer, field volunteer, coordinator and admin. Roles are checked on the server for every action; the UI hiding buttons is not relied on.
+
+## Agent safety
+
+- **Read-only tools:** agents can only read data. No tool can change stock or headcounts, create or approve a plan, or confirm a delivery.
+- **Quantities:** the Optimiser tool takes no quantities, so the integer programme decides every number.
+- **Untrusted text:** field-report notes reach a model only inside a fence that marks them as untrusted data.
+- **Verdict:** the Verifier's verdict comes from 15 code checks. A model's text can't change it.
+- **Claims:** invented numbers, wrong site counts and claims that something was approved, dispatched or delivered are flagged.
+- **Proposing a plan:** only a run that passed its checks can be proposed, and only by a coordinator. The plan is checked again against current stock first, and approval is a separate human step.
+- **Evaluation:** 25 cases, including 4 prompt-injection cases, run in CI (`tests/test_evals.py`). Results on the real model are in `docs/evals/`.
 
 ## Findings
 
-| ID | Severity | Finding | Location | Status |
-|---|---|---|---|---|
-| SR-01 | High | Demo auth trusts the `X-Demo-Role` header. Deploying with `EnableAuth=false` would let any caller act as admin. | `app/api/deps.py`, `app/config.py` | **Fixed.** Settings refuse `auth_mode=demo` when `env=aws` unless `WG_ALLOW_DEMO_AUTH_IN_AWS=true` is set explicitly (the SAM template sets it only when auth is off). Tested. |
-| SR-02 | Medium | Cognito group parsing split on commas, but API Gateway flattens list claims as `"[a b]"`, so multi-group users fell to viewer and the logic was fragile. | `app/api/deps.py` | **Fixed.** `role_from_claims` tokenises robustly, ignores unknown values and picks the highest valid role (unknown → viewer). Six parametrised tests. |
-| SR-03 | Medium | Wildcard CORS could be configured in AWS. | `app/config.py` | **Fixed.** Refused at startup when `env=aws`. Tested. |
-| SR-04 | Low | ECharts tooltip built HTML from location names. Names are seed-only today, but it is an XSS sink if sites become editable. | `web/src/components/charts/charts.tsx` | **Fixed.** Names are HTML-escaped. |
-| SR-05 | Low | IAM granted `dynamodb:TransactWriteItems` on `*`. | `infra/template.yaml` | **Fixed.** Transactions are authorised per item via `PutItem` on the table ARN, and the wildcard was removed. |
-| SR-06 | Info | Read endpoints don't require a principal in demo mode. | `app/api/routes.py` | Accepted. In AWS every route except `/health` sits behind the Cognito JWT authorizer. |
+Earlier findings SR-01 to SR-06 are in git history. The demo role header and Cognito parsing they covered no longer exist.
 
-## Controls verified
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| SR-07 | High | Read endpoints could be reached through the proxy without a session. | **Fixed.** Every `/v1` data route requires a session, and a test covers all of them. |
+| SR-08 | High | The proxy allowed `..` in the forwarded path, which could reach routes outside `/v1`. | **Fixed.** Forwarded paths must start with `v1/` and may not contain `.` or `..` segments; anything else gets 404. Tested. |
+| SR-09 | Medium | The sign-in rate limit used a client IP taken from a header the client could fake. | **Fixed.** Only the number of proxy hops set in `WG_TRUSTED_PROXY_HOPS` is trusted. Tested. |
+| SR-10 | Medium | The Lambda would not start in AWS, because the provider defaulted to `ollama`, which is refused there. | **Fixed.** The template sets the provider explicitly. |
+| SR-11 | Low | Hidden text-direction characters were in the message-filter source. | **Fixed.** |
+| SR-12 | Low | A fixed internal key was committed in the Playwright config (see gitleaks above). | **Fixed** going forward. It was a test-only value. |
+| SR-13 | Low | An `assert` guarded the robust plan's base solve (Bandit B101). | **Fixed.** |
+| SR-14 | Info | Local-only settings (DynamoDB Local and local Lambda endpoints, Ollama) could leak into a cloud configuration. | **Guarded.** Refused when `WG_ENV=aws`. |
 
-- **Input validation:** every body is a Pydantic model; ids match `^[A-Za-z0-9_-]{1,64}$`; numeric bounds are enforced; observations reject future timestamps and depots; the body limit is 64 KB (413, tested).
-- **Authorisation:** role checks are server-side for every mutation. The UI disables controls too, but that is not relied on (tests call the API directly as each role).
-- **Integrity:** `If-Match` optimistic locking; `Idempotency-Key` replay, with 409 for a reused key and a different body; one active plan per run; duplicate and over-delivery blocked; transactional delivery commit.
-- **The agent cannot mutate anything:** its tools are read-only functions over computed results.
-- **Error handling:** a uniform error envelope; 500s return a generic message with a request id, and stack traces stay in logs.
-- **Headers:** `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy` and `Permissions-Policy` on both the API and the web app. `poweredByHeader` is off.
-- **Secrets:** none in the repo. The frontend holds no credentials, and the backend uses the AWS credential chain or Lambda role.
-- **Infrastructure:**
-  - DynamoDB: SSE and PITR.
-  - S3: encryption, all public access blocked, TLS-only bucket policy, versioning and lifecycle rules.
-  - SNS: KMS.
-  - Cognito: admin-created users only, a 12-character password policy, optional TOTP MFA, users cannot write their own role, and PreventUserExistenceErrors is on.
-  - API: throttling (25 rps, burst 50) and access logs with 30-day retention.
-- **Containers:** non-root user, pinned base images and a healthcheck.
+## Infrastructure (template; not deployed)
+
+- **IAM:** each function gets only its own actions on its own resources. The Bedrock permission covers one model ARN, and the API may invoke only the agent worker.
+- **Secrets:** the internal key and the first admin's one-time password are generated in Secrets Manager, never in the template or the repository.
+- **Data:** DynamoDB has encryption at rest and point-in-time recovery. S3 has encryption, all public access blocked, a TLS-only bucket policy, versioning and lifecycle rules. SNS is encrypted with KMS.
+- **API:** throttling of 25 requests per second (burst 50) and access logs.
+- **Containers:** non-root users and pinned base images. The compose stack keeps the API on an internal network, with only the web server published, on 127.0.0.1.
 
 ## Residual risks
 
-- No WAF in front of the HTTP API. Throttling is the only rate control.
-- The web app has no sign-in flow yet (see DEVELOPMENT_STATUS.md). JWT mode is enforced server-side, but the UI can't obtain tokens yet.
-- The audit log lives in the same table the API can write to. For tamper-evidence, stream it to a separate account or S3 Object Lock.
+- **Rate limiting:** limits are kept in each process's memory. With more than one instance, a shared store such as DynamoDB or Redis is needed.
+- **No WAF:** API Gateway throttling is the only edge protection.
+- **Audit log:** it lives in the same table the API writes to. For tamper evidence, stream it to a separate account or to S3 Object Lock.
+- **Model output can still be wrong** in ways the checks don't catch: wrong comparisons or contradictory reasoning. People must read the plan, not the summary.
+- **Not yet tested:** a live deployment and an external penetration test.

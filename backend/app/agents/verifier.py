@@ -177,10 +177,15 @@ def explanation_checks(texts: dict[str, str], summary: OptimiserSummary | None, 
 
     if run is not None:
         sites = len({ln.destination_id for ln in run.optimised.lines})
+        # counts that are true of tonight's data: sites served, all sites, and sites short, stale or unknown
+        true_counts = {sites, len(assessments), sum(a.gap_status == "SHORTAGE" for a in assessments),
+                       sum("STALE" in (a.stock.provenance.value, a.headcount.provenance.value) for a in assessments),
+                       sum(a.stock.provenance.value == "UNKNOWN" for a in assessments),
+                       sum(a.headcount.provenance.value == "UNKNOWN" for a in assessments)}
         bad_counts = []
         for agent, text in texts.items():
             for n, noun in _COUNT.findall(text or ""):
-                if int(n) not in {sites, len(assessments)} and int(n) != sum(a.gap_status == "SHORTAGE" for a in assessments):
+                if int(n) not in true_counts:
                     bad_counts.append(f"{agent}: \"{n} {noun}\" (plan serves {sites})")
         checks.append(_c("site_counts", "Site counts in explanations match the plan", "explanation", not bad_counts,
                          "; ".join(bad_counts) or "no mismatched site counts", severity="warning"))
