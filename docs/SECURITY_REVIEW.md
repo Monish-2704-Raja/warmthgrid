@@ -9,6 +9,21 @@
 
 Nothing is deployed, so nothing has been tested against a live AWS environment. No external penetration test has been done.
 
+## Multi-resource upgrade re-check (18 Dec)
+
+| Tool | Result |
+|---|---|
+| gitleaks, git history (`gitleaks git --redact`, 26 commits) | No leaks |
+| gitleaks, working tree (`gitleaks dir --redact`) | 43 hits, all in git-ignored local files (`.env`, `.env.local`, `backend/.data`, `.next*`, `.aws-sam`, `infra/local/.localstack.env`). None is tracked; values were not printed |
+| npm audit (`--omit=dev`) | 0 vulnerabilities |
+| Bandit, pip-audit | **Not re-run:** neither is installed in the local virtualenv and the directive forbids installing packages. CI runs both on every push |
+
+What the upgrade added and how it is protected:
+- **New mutations** (`PUT /v1/inventory/{site}/count`, `POST /v1/issues`, `POST /v1/dispatches/multi`, line reconcile) go through the same session, CSRF and role checks as the existing ones. A stock count carries the record `version` in its body (409 on mismatch); issues and reconciliations take an `Idempotency-Key`; reconciliation is bounded by the line's open (missing) quantity; approve, dispatch and confirm on multi-resource plans use the existing plan routes with `If-Match`. Cedar gained two actions, `record_issue` (coordinator, field volunteer) and `reconcile_dispatch` (coordinator only); `tests/test_cedar.py` checks that code and policy agree.
+- **Approve, dispatch, confirm and reconcile** stay human-only. The agents gained two read-only tools; none can write stock, issues or plans, and the evaluation checks the ledger is unchanged after every run.
+- **Stock integrity:** quantities cannot go negative, reserved + quarantined ≤ on hand is validated, writes are conditional on `version`, and approval refuses stale, unknown or unverified sources.
+- **Privacy:** issue records hold aggregate counts per site and resource, never person data.
+
 ## Automated scans (17 Dec)
 
 | Tool | Result |
@@ -57,10 +72,10 @@ CI runs gitleaks over the full history, Bandit, pip-audit, npm audit, Trivy conf
 - **Read-only tools:** agents can only read data. No tool can change stock or headcounts, create or approve a plan, or confirm a delivery.
 - **Quantities:** the Optimiser tool takes no quantities, so the integer programme decides every number.
 - **Untrusted text:** field-report notes reach a model only inside a fence that marks them as untrusted data.
-- **Verdict:** the Verifier's verdict comes from 15 code checks. A model's text can't change it.
+- **Verdict:** the Verifier's verdict comes from code checks: 15 plan checks, 10 multi-resource checks (quantities, no substitution, current supply and demand, no stale source, honest solver status, reservations, delivery accounting) and a check that no text claims stock moved or a human approved. A model's text can't change it.
 - **Claims:** invented numbers, wrong site counts and claims that something was approved, dispatched or delivered are flagged.
 - **Proposing a plan:** only a run that passed its checks can be proposed, and only by a coordinator. The plan is checked again against current stock first, and approval is a separate human step.
-- **Evaluation:** 35 cases, including 6 prompt-injection cases (field notes, the goal and an official-looking alert headline), run in CI (`tests/test_evals.py`). Results on the real model are in `docs/evals/`.
+- **Evaluation:** 49 cases (14 of them multi-resource), including 6 prompt-injection cases (field notes, the goal and an official-looking alert headline), run in CI (`tests/test_evals.py`). Results on the real model are in `docs/evals/`.
 
 ## Findings
 

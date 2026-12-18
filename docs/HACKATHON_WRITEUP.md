@@ -6,17 +6,18 @@
 
 ## The problem
 
-On a cold Delhi night, the people most at risk are often outside every shelter, while spare blankets sit somewhere else. A night-shelter coordinator has a weather app, a stock spreadsheet and a map. None of them says *which blankets should move where before dark, and why*. Headcounts are incomplete and field reports age quickly. And the usual habit of sending from the nearest store quietly leaves some sites with nothing.
+On a cold Delhi night, the people most at risk are often outside every shelter, while spare blankets sit somewhere else. A night-shelter coordinator has a weather app, a stock spreadsheet and a map. None of them says *which blankets, mats, jackets, thermals, socks, caps, gloves and shawls should move where before dark, and why*. One store may hold spare jackets while a shelter two kilometres away has none, and nobody can see it in time. Headcounts are incomplete and field reports age quickly. And the usual habit of sending from the nearest store quietly leaves some sites with nothing.
 
 ## What we built
 
-WarmthGrid turns a forecast, field reports and stock counts into a dispatch plan a coordinator can check and approve in a couple of minutes.
+WarmthGrid turns a forecast, field reports and stock counts into a dispatch plan a coordinator can check and approve in a couple of minutes. It plans eight winter-protection resources through one framework: two are reused at a shelter (blankets and quilts, sleeping mats) and six are issued to people (jackets, thermals, socks, caps, gloves, shawls). Food, medicine, heaters and fuel are out of scope.
 
 1. **Predict the need.**
    - A live Open-Meteo forecast is classified using the IMD cold-wave criterion and our own NORMAL / COLD / SEVERE rule.
-   - Expected people and the blanket gap are worked out for every site.
+   - Expected people and a requirement per site and resource are worked out: reusable items have a target stock level, issued items subtract what was already handed out this week. Cold, wind and rain adjust the requirement through a table labelled as planning assumptions, not official standards.
+   - Each site-resource pair is CRITICAL SHORTAGE, MODERATE SHORTAGE, ADEQUATE, SURPLUS, UNKNOWN or STALE, with a one-line reason.
    - Every number is marked VERIFIED, ESTIMATED, STALE or UNKNOWN, and unknowns are never treated as zero.
-2. **Position the resources.** A SciPy (HiGHS) integer programme decides every quantity:
+2. **Position the resources.** A SciPy (HiGHS) integer programme decides every quantity. The multi-resource model `x[source, destination, resource]` never substitutes one item for another, counts vehicle load in blanket-equivalents, and optimises in stages (severity-weighted coverage, then load-km, then fewest routes), reporting any fairness floor it had to relax. The original blanket model:
    - It weighs sites by an explainable priority score.
    - It penalises distance and guarantees every site a minimum share.
    - It leaves unverified stock alone unless a coordinator approves using it.
@@ -29,7 +30,7 @@ WarmthGrid turns a forecast, field reports and stock counts into a dispatch plan
    The agents use read-only tools. The Verifier's verdict comes from 15 code checks, which also flag invented numbers, wrong counts and claims that something was approved or delivered.
 4. **Keep people in charge.**
    - Only a verified plan can be proposed, and only a coordinator can approve it.
-   - Stock changes only when delivery is confirmed, guarded by version checks, idempotency keys and transactional writes.
+   - Every stock change is an immutable movement: approval reserves, dispatch moves stock into transit, and only what is received is added at the destination. Damaged items are quarantined; missing items are closed by a coordinator as returned or lost. Version checks, idempotency keys and transactional writes guard each step.
    - Every step is in the audit log.
    - The Agent command centre shows each run's model calls, tool calls, checks and timings, all read from the stored events.
 
@@ -69,6 +70,18 @@ Our agent evaluation found that last problem. Before the fix, that plan was reco
 
 No strategy wins everywhere. In the live case, the robust pick leaves 19 people short at today's estimate. In the cold wave, proportional has the lowest average. The CVaR-MILP is solved on separate training samples and is an analysis tool, not the dispatch plan. Method: `docs/OPTIMISATION_METHODOLOGY.md`.
 
+**Multi-resource comparison, severe cold wave (scenario B), base demand, all eight resources** (measured 18 Dec):
+
+| | Nearest-source | Proportional | WarmthGrid MILP |
+|---|---|---|---|
+| Items moved (supply-limited) | same | same | same |
+| Critical site-resource shortages left (of 76) | 39 | 30 | **27** |
+| Load-km (blanket-equivalent × km) | 5,581 | 5,321 | **5,103** |
+| Routes | 21 | 18 | 18 |
+| Jain fairness, blankets / mats | 0.25 / 0.23 | **1.00 / 1.00** | 0.45 / 0.45 |
+
+The optimiser concentrates scarce stock on critical shortages, so it is less evenly spread than proportional allocation. Solver status: optimal in all three stages, no fairness floor relaxed.
+
 ## How we used AWS
 
 We could not activate an AWS cloud account: signing up asked for a payment commitment the team could not make. So WarmthGrid runs on **AWS open-source tooling locally**, and we say exactly what ran:
@@ -96,7 +109,7 @@ We could not activate an AWS cloud account: signing up asked for a payment commi
 
 | Tool | How |
 |---|---|
-| **Claude (Anthropic), in Claude Code** | Our main engineering assistant: architecture, most of the code, tests, security review and documentation, working in our repository under our direction. We reviewed and directed the work and made the product decisions. |
+| **Claude (Anthropic), in Claude Code** | Our main engineering assistant: architecture, most of the code, tests, security review and documentation, working in our repository under our direction. This includes the multi-resource upgrade (18 Dec): catalogue, stock ledger and migration, demand, optimiser, dispatch lifecycle, agent checks, tests and these documents. We reviewed and directed the work and made the product decisions. |
 | **Strands Agents** (Apache-2.0) | The agent framework inside the product |
 | **Qwen3-4B-Instruct-2507** (Alibaba Qwen team, Apache-2.0) | The open-weight model the agents run on |
 | **Ollama** (MIT) | Runs the model locally |
@@ -121,11 +134,13 @@ All are used under their own licences.
 - **Simulated data:** shelter and stock data is a clearly labelled simulated Delhi pilot placed at real neighbourhood coordinates. It isn't DUSIB data and doesn't describe real shelters.
 - **Priority score:** a transparent prototype heuristic, not a medical risk model.
 - **Demand levels:** stated planning assumptions, not forecasts.
+- **Planning assumptions:** issue ratios, coverage, weather rules and load factors are our configurable assumptions, not humanitarian standards.
+- **Optimiser vs baselines:** in the severe cold wave all three strategies move the same quantities because supply is the limit. The optimiser resolves more critical shortages and uses fewer load-km, but proportional allocation spreads items more evenly. We report that, not a win on every measure.
 - **Limits of the agents' checks:** they catch wrong numbers, wrong counts and action claims, but not every wrong comparison or contradictory sentence. The plan's figures always come from the solver.
 
 ## What's next
 
-- Live connectors for NDMA SACHET alerts and DUSIB shelter occupancy, after checking their terms.
+- Turning on DUSIB shelter occupancy once its terms are confirmed (the connector exists but is disabled by default).
 - Deploying to AWS once an account is available, with Bedrock running an open-weight model.
 - A shared rate-limit store, monitoring and alerting, and backups with a tested restore.
 - A field pilot with a relief NGO.

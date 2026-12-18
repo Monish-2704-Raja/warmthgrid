@@ -4,24 +4,25 @@ Latest full run: **18 Dec 2026**, macOS (Apple M5, 16 GB), Python 3.12.14, Node 
 
 | Suite | Command | Result (18 Dec) |
 |---|---|---|
-| Backend (pytest) | `cd backend && .venv/bin/pytest` | **281 passed, 5 skipped**. The skipped tests need DynamoDB Local, LocalStack or a second instance (see below). |
-| Backend against DynamoDB Local / LocalStack | `WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010` / `WG_TEST_LOCALSTACK_URL=http://localhost:4566` | Passed on 18 Dec (Stage 5 and Stage 7 runs). Not re-run for this change, which touches no AWS code. |
-| Browser (Playwright + axe) | `cd web && npx playwright test` | **50 passed, 1 skipped** (the screenshot refresh runs only with `WG_SHOTS_DIR`) |
+| Backend (pytest) | `cd backend && .venv/bin/pytest` | **340 passed, 5 skipped** (multi-resource upgrade; baseline before it: 281 passed, 5 skipped, no failures). The 5 skipped are unchanged. The skipped tests need DynamoDB Local, LocalStack or a second instance (see below). |
+| Backend against DynamoDB Local / LocalStack | `WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010` / `WG_TEST_LOCALSTACK_URL=http://localhost:4566` | Passed on 18 Dec (Stage 5 and Stage 7 runs), before the upgrade. **Not re-run after it:** the Docker daemon was not running in this session. The new DynamoDB ledger code is covered only by `test_multi_resource_ledger_on_dynamodb` on the in-process moto emulator. |
+| Browser (Playwright + axe) | `cd web && npx playwright test` | **55 passed, 1 skipped** (the screenshot refresh runs only with `WG_SHOTS_DIR`) |
 | Type check, lint | `npx tsc --noEmit`, `npx eslint .` | clean |
-| Agent evaluation, deterministic | `python -m evals.run --provider deterministic --offline` | **35 / 35** (`docs/evals/deterministic.json`) |
+| Agent evaluation, deterministic | `python -m evals.run --provider deterministic --offline` | **49 / 49**, including 14 multi-resource cases (`docs/evals/deterministic.json`) |
 | Agent evaluation, Qwen3 4B Instruct | `python -m evals.run --provider ollama --offline` | **34 / 35**; the failure was fixed and the re-run passes (see below) |
-| Security scans | Bandit (`-ll`), pip-audit, gitleaks (history) | Bandit: no medium/high. pip-audit: no known vulnerabilities. gitleaks: 20 commits, no leaks. A directory scan finds hits only in 23 git-ignored files (build output, local sign-in state), none tracked. |
+| Security scans | Bandit (`-ll`), pip-audit, gitleaks (history), npm audit | 18 Dec, after the upgrade: gitleaks 26 commits, no leaks; npm audit 0 vulnerabilities; Bandit and pip-audit **not re-run** (not installed locally; CI runs them). 17 Dec: Bandit no medium/high, pip-audit no known vulnerabilities. A directory scan finds hits only in 23 git-ignored files (build output, local sign-in state), none tracked. |
 | Load test (local only) | `python -m loadtest.run --users 20 --seconds 60` | 41,926 requests, 0 failures, 698 req/s, p50 24.8 ms, p95 66.2 ms, p99 120.5 ms (`docs/loadtest/local-2026-12-18.json`) |
 | Containers | `docker compose up --build` | Built and signed in (17 Dec) |
 | Lambdas locally | `infra/local/up.sh`, then `sam local …` | Full agent run through local Lambdas (`WF-6E3B093646`, 17 Dec) |
 
 The load test ran one uvicorn process with in-memory storage and the deterministic agent, on the same Mac, while the Qwen evaluation was using the GPU. It measures this machine, not a deployment.
 
-## Backend: 286 collected (281 passed, 5 skipped)
+## Backend: 345 collected (340 passed, 5 skipped)
 
 | File | Tests | Covers |
 |---|---|---|
-| `test_evals.py` | 37 | The 35 agent evaluation cases in deterministic mode, plus case-set checks |
+| `test_multi_resource.py` | 44 | Multi-resource catalogue, ledger, demand, gaps, MILP, baselines, scenarios, dispatch lifecycle (section below) |
+| `test_evals.py` | 51 | The 49 agent evaluation cases in deterministic mode, plus case-set checks |
 | `test_engines.py` | 26 | Provenance, gap formula, unknown and stale handling, optimiser constraints in every scenario, fairness floors, solver fallback, baselines, 25 random property instances |
 | `test_sources.py` | 25 | Connector framework, Open-Meteo, SACHET (RSS/CAP, Delhi filter, classification), DUSIB (page change, no personal data), failures never shown as current |
 | `test_workflow.py` | 21 | Four-agent workflow: rejected plan, model timeout, injection text, cancel, worker hand-off, only verified runs proposed |
@@ -40,16 +41,17 @@ The load test ran one uvicorn process with in-memory storage and the determinist
 | `test_live_mode.py` | 7 | LIVE mode holds real records only; unknown stock stays unknown |
 | `test_ratelimit.py` | 6 | Shared sign-in limit (DynamoDB), fallback to in-process limit |
 | `test_ops.py` | 5 | Metrics endpoint, source-failure alerts |
-| `test_dynamo.py` | 5 | DynamoDB repository on moto: conditional writes, transactions, idempotency |
+| `test_dynamo.py` | 6 | DynamoDB repository on moto: conditional writes, transactions, idempotency, multi-resource ledger |
 | `test_backup.py` | 4 | Backup, verify, restore into empty targets, tampered backup refused |
 | `test_dynamodb_local.py` | 2 | Workflow and agent run against real DynamoDB Local |
 
-## Browser: 51 tests
+## Browser: 56 tests
 
 | Spec | Tests | Covers |
 |---|---|---|
-| `a11y.spec.ts` | 13 | axe WCAG 2.1 A/AA on every page: zero violations |
-| `responsive.spec.ts` | 12 | No horizontal overflow at 375 px; mobile navigation |
+| `a11y.spec.ts` | 14 | axe WCAG 2.1 A/AA on every page, including Inventory: zero violations |
+| `responsive.spec.ts` | 13 | No horizontal overflow at 375 px, including Inventory; mobile navigation |
+| `multi_resource.spec.ts` | 3 | Inventory filters and provenance → resource requirements → multi-resource optimiser with baselines → propose → approve → dispatch → receive with damaged and missing items → reconcile as lost → movements; viewers cannot run or propose; axe and 375 px on Optimiser, Dispatch, Inventory, Gap radar and Overview in dark and light themes |
 | `auth.spec.ts` | 9 | Redirects, generic errors, server-side sign-out, cookie flags, cross-site writes refused, admin-only pages, forced two-step enrolment, messages |
 | `navigation.spec.ts` | 5 | Every page without console errors, simulated-data label, skip link, reduced motion, server health panel |
 | `command.spec.ts` | 3 | Agent command centre: run, propose and approve the verified plan; viewers read only; 375 px |
@@ -92,7 +94,13 @@ The 17 Dec 25-case run (25/25) is in Git history.
 5. **Bandit B101:** an `assert` replaced by an explicit check.
 6. **True site counts flagged as wrong** (found by the evaluation). "4 sites with stale counts", said by the deterministic Supervisor and sometimes by the model, was flagged because the check only accepted counts of sites served, sites short, or all sites. It now also accepts true stale and unknown counts, and a regression test covers it.
 
+## Multi-resource acceptance tests (`tests/test_multi_resource.py`, 44 tests)
+
+Covers directive items 1–27: blanket data preserved by an idempotent migration; all eight categories with independent stock; REUSABLE vs ISSUED policies; issues outside the 7-day window not double-counted; damaged, unknown and stale stock excluded; per-site per-resource demand with explained weather rules; independent shortage and surplus; reservations and in-transit stock never allocated twice; no substitution; load units dimensionally consistent; stock and demand respected; infeasibility, fairness relaxation and fallbacks reported honestly; baselines on identical inputs; scenarios D–F per resource; multi-item dispatch with full, short, damaged and failed receipt; reconcile as returned or lost; destination stock only on receipt; duplicate approve/confirm refused; audit complete; agents cannot write. Plus a concurrent-approval race, persistence across restart, the legacy/ledger interplay and the HTTP API end to end. One more test runs the ledger on moto (DynamoDB emulator).
+
 ## Not covered
 
+- Multi-resource ledger against DynamoDB Local or LocalStack (Docker not running this session; moto only).
+- Clothing sizes are stored but not optimised.
 - Real AWS cloud services. Nothing is deployed (no account), so the cloud template is linted but not run.
 - Browsers other than Chromium; load against a deployed service; an external penetration test.

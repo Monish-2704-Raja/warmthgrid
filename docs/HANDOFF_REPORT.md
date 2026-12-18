@@ -1,5 +1,7 @@
 # WarmthGrid: complete project handoff report
 
+> **18 Dec 2026 update:** the multi-resource upgrade (8 resources, stock ledger, multi-resource optimiser and dispatch) is summarised in [MULTI_RESOURCE_DELIVERY_REPORT.md](MULTI_RESOURCE_DELIVERY_REPORT.md) and [STATUS.md](STATUS.md). The sections below describe the state before it.
+
 Status as of 17 December 2026. This report is written so another engineer or AI assistant can continue the work without access to the original conversation. It covers what the product is, how it is built, every change made in the latest round of work, what has been verified, and exactly what is left.
 
 ---

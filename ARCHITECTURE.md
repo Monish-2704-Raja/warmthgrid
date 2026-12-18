@@ -84,8 +84,14 @@ The engines never call the LLM, and the LLM never writes data. The optimiser run
 | `WF` | workflow id | Agent run: plan, steps, robust analysis, verification, proposed plan id |
 | `WFEV#<workflow id>` | sequence | Agent event (append-only) |
 | `DEMAND` | timestamp#id | Low/base/high demand estimate per site and the headcount it was built from (scored later against new headcounts) |
+| `STOCK` | `STK-<site>-<resource>-<size>` | Stock record: on hand, reserved, quarantined, confirmed incoming and ETA, verified flag, counted at, source, simulated flag, `version` |
+| `MOV` | timestamp#id | Immutable stock movement (MIGRATED, COUNT, RESERVE, RELEASE, DISPATCH_OUT, RECEIVE, RECEIVE_DAMAGED, RETURN, LOST, ISSUE) with actor, plan and line |
+| `ISSUE` | timestamp#id | Aggregate issue of an ISSUED resource at a site (count only, no person data) |
+| `MRUN` | run id | Multi-resource optimisation run: requirements digest, stages, three strategies, per-resource metrics |
 
-Every write to a location or plan is conditional on `version`. A delivery commits the plan line, the source stock and the destination stock in one `TransactWriteItems`, so either all of them change or none do.
+Every write to a location, stock record or plan is conditional on `version`. Ledger changes (stock records, movements, issues, plan and the mirrored blanket figure on the location) commit in one `TransactWriteItems` of at most 100 items.
+
+Migration: on start-up `ResourceService.ensure_ledger()` creates a blanket stock record from each location's existing `stock` with one `MIGRATED` movement, only where no record exists (idempotent). `Location.stock` is kept as a mirror of the ledger blanket figure (on hand − quarantined), so the original blanket pipeline and its API are unchanged. Rollback: the legacy fields are never deleted; removing the `STOCK`/`MOV`/`ISSUE`/`MRUN` items returns the system to its pre-upgrade state. A delivery commits the plan line, the source stock and the destination stock in one `TransactWriteItems`, so either all of them change or none do.
 
 ## Provenance and the gap
 
@@ -145,6 +151,22 @@ Robustness:
 - **Nearest-source:** sites in id order take from the nearest stock.
 - **Proportional:** supply split by need using largest remainders, filled from the nearest stock.
 
+### Multi-resource optimiser (`engines/multi_allocation.py`)
+
+`x[i,j,r] ∈ ℤ≥0` = items of resource r from source i to destination j. A variable exists only where i holds eligible surplus of r (verified, fresh, not reserved, not quarantined, reserve kept), j has a net shortage of r and the road estimate is within `max_route_km`. Supply and demand are indexed by r, so resources never substitute.
+
+| Constraint | Form |
+|---|---|
+| Source surplus | Σ_j x[i,j,r] ≤ s[i,r] |
+| Destination shortage | Σ_i x[i,j,r] ≤ d[j,r] |
+| Vehicle per route | Σ_r ℓ_r·x[i,j,r] ≤ V (`vehicle_capacity_units` = 400) |
+| Source dispatch per cycle | Σ_{j,r} ℓ_r·x[i,j,r] ≤ C (`source_dispatch_capacity_units` = 1200) |
+| Fairness floor | Σ_i x[i,j,r] ≥ ⌊φ·d[j,r]·min(1, S_r/D_r)⌋ for reachable j |
+
+ℓ_r is a load factor in **blanket-equivalents** (blanket 1.0, mat 1.5, jacket 0.8, thermal 0.4, shawl 0.3, cap 0.08, socks and gloves 0.05 per pair): a planning assumption about bulk, so that a load of socks is not counted like a load of blankets.
+
+Stages, each holding the previous optimum: (1) maximise Σ w·x with w = site severity weight (1–5) × 2 for a CRITICAL shortage of r; (2) minimise load-km Σ ℓ_r·c_ij·x; (3) minimise the number of routes used (binary y_ij, x ≤ M·y). If the floors are jointly infeasible, a stage 0 finds the largest t ≤ 1 for which t·floors are feasible, and every reduced floor is listed in the run. Status is "optimal" only if every stage solved to optimality. A failed solve falls back to a priority-greedy heuristic labelled "fallback — not optimal". Nearest-source and proportional baselines share the same capacities and are reported per resource (demand, supply, fulfilled, unmet, coverage, item-km and load-km, utilisation, Jain fairness index, critical sites resolved and unresolved).
+
 **Experiments and uncertainty** (`engines/experiments.py`, analysis only, never dispatched):
 - The same inputs go to nearest, proportional, the MILP, the robust worst-case pick and a CVaR-MILP (Rockafellar–Uryasev scenario form, solved on 30 training samples).
 - All five are scored on 300 held-out samples of demand (city factor × site noise) and counted stock (up to 10% overstated). Reported measures: mean, VaR and CVaR of unmet people.
@@ -168,6 +190,19 @@ PROPOSED ──approve──▶ APPROVED ──issue──▶ DISPATCHED ──c
 - A run can have only one active plan, so a duplicate proposal returns 409.
 - Every mutation needs `If-Match: <plan version>`. Retries with the same `Idempotency-Key` replay the stored response, and a key reused with a different body returns 409.
 - Delivery rejects duplicates and over-delivery. Inventory changes only at confirmed delivery.
+
+### Multi-resource (ledger) plans
+
+| Event | Stock effect |
+|---|---|
+| Propose | None. Refused if the run's verification has errors |
+| Approve | Source `reserved += qty` (RESERVE), atomically; refused for stale, unknown or unverified sources |
+| Dispatch | Source `on_hand −= qty`, `reserved −= qty` (DISPATCH_OUT); quantity is in transit, not at either site |
+| Confirm | Destination `on_hand += good + damaged`, `quarantined += damaged` (RECEIVE, RECEIVE_DAMAGED). Line becomes DELIVERED, SHORT or FAILED. Issued resources at street sites become an issue record |
+| Reconcile | Coordinator only: missing quantity RETURNED (back to source) or LOST (movement only) |
+| Cancel | Only before dispatch; releases reservations (RELEASE). After dispatch the only route is reconcile |
+
+The original blanket plans keep their earlier semantics (stock moves at confirmed delivery). Both pipelines subtract the other's reservations from available stock.
 
 ## Agents (Strands Agents)
 

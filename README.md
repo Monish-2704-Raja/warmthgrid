@@ -2,17 +2,21 @@
 
 **Predict the need. Position the resources. Protect the vulnerable.**
 
-WarmthGrid is a winter-relief coordination platform for a night-shelter coordinator at an urban relief NGO in Delhi. On a cold night it answers one question in under a minute: *which blankets should move where before nightfall, and why?*
+WarmthGrid is a winter-relief coordination platform for a night-shelter coordinator at an urban relief NGO in Delhi. On a cold night it answers, in under a minute: *which winter-protection resources does each location need, what does it actually have, and what should move where before nightfall, and why?*
+
+It plans eight resource categories through one stock, demand and allocation framework: blankets and quilts, sleeping mats (reusable), and jackets and coats, sweaters and thermal wear, socks, winter caps, gloves, shawls and scarves (issued to individuals). Food, medicines, heaters and fuel are out of scope.
 
 It combines:
 - a live Open-Meteo forecast;
 - field headcounts and inventory, each value tagged with how far it can be trusted;
 - an explainable priority score;
-- a mixed-integer linear programme (SciPy / HiGHS), tested at low, base and high demand;
+- per-location, per-resource daily requirements with documented planning assumptions;
+- a stock ledger per site, resource and size (usable, reserved, quarantined, incoming) with immutable movement events;
+- a staged mixed-integer linear programme over `x[source, destination, resource]` (SciPy / HiGHS), tested at low, base and high demand;
 - a comparison against two conventional strategies;
 - four AI agents built with **Strands Agents** (AWS's open-source agent SDK), running a local open-weight model.
 
-The optimiser decides every quantity. Code checks decide whether a plan stands. A human approves every dispatch, and stock moves only after a delivery is confirmed.
+The optimiser decides every quantity. Code checks decide whether a plan stands. A human approves every dispatch. Approval reserves source stock, dispatch moves it out of the source into transit, and only the quantity actually received is added at the destination; damaged items are quarantined and missing items are closed only by an authorised reconciliation.
 
 Team Nexora · Winter Hacks 2026 (WeMakeDevs × AWS Builder Center)
 
@@ -31,6 +35,19 @@ The top-bar **Data** menu switches between two modes. Records from one mode neve
 | DEMO | Scenarios A, B, C | Simulated: normal winter, severe cold wave, inventory disruption | Simulated pilot sites |
 
 Live mode never infers blanket stock or street homelessness from shelter occupancy, and simulated shortages are never attached to real shelters. A run or plan made in one mode cannot be dispatched from the other. "Restore demo data" in Settings leaves real records, counts, positions and plans alone. Sources and terms: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+
+## Multi-resource planning
+
+| Step | What happens | Where |
+|---|---|---|
+| Catalogue | 8 resources, each REUSABLE or ISSUED, with unit, sizes, issue policy and a transport load factor | `GET /v1/resources`, `backend/app/engines/resources.py` |
+| Requirements | Reusable: `ceil(occupancy × coverage) + reserve`. Issued: `eligible × policy − confirmed issues in the last 7 days`. Weather rules (cold, wind, rain) are a table labelled **PLANNING ASSUMPTION — NOT AN OFFICIAL STANDARD** and each change is explained | Gap radar, `GET /v1/resource-requirements` |
+| States | CRITICAL SHORTAGE · MODERATE SHORTAGE · ADEQUATE · SURPLUS · UNKNOWN · STALE per site and resource; a site takes its worst essential resource | Gap radar, Overview |
+| Inventory | Usable = on hand − reserved − quarantined; provenance, last count and movement history | Inventory page, `GET /v1/inventory` |
+| Optimiser | Stage 1 severity-weighted fulfilment with fairness floors (relaxation reported), stage 2 load-km, stage 3 fewest routes. No substitution between resources; stale, unknown and quarantined stock is never used. Compared per resource with nearest-source and proportional baselines on identical inputs | Optimiser, `POST /v1/optimizations/multi` |
+| Dispatch | One plan, many resource lines: propose → approve (reserve) → dispatch (in transit) → confirm received good/damaged → reconcile missing as returned or lost | Dispatch, `POST /v1/dispatches/multi` |
+
+Existing blanket stock was migrated into the ledger idempotently on start-up (one `MIGRATED` movement per site); the original blanket-only optimiser and plans still work alongside. Scenarios D (sudden population increase), E (delayed incoming stock) and F (warehouse stock loss) were added to A–C.
 
 ## What runs where
 
@@ -51,13 +68,13 @@ Live mode never infers blanket stock or street homelessness from shelter occupan
 | Agent | Job | Tools (typed, read-only, built on the existing engines) |
 |---|---|---|
 | Supervisor | Plans the run | `get_situation` |
-| Field Intelligence | Weather, stock, freshness, conflicts, provenance | `get_weather`, `get_data_quality`, `get_field_reports` (field text is fenced as untrusted data) |
-| Optimiser | Runs the MILP at three demand levels and explains the pick | `run_optimiser`, `get_allocation`, `compare_strategies`, `compare_demand_levels` |
+| Field Intelligence | Weather, stock, freshness, conflicts, provenance | `get_weather`, `get_data_quality`, `get_field_reports` (field text is fenced as untrusted data), `get_resource_requirements` |
+| Optimiser | Runs the MILP at three demand levels and explains the pick | `run_optimiser`, `get_allocation`, `compare_strategies`, `compare_demand_levels`, `get_multi_resource_plan` (latest stored multi-resource run) |
 | Verifier | Challenges the result | `get_check_results`, `get_agent_claims` |
 
 Rules the code enforces, whatever a model says:
 - Models never set quantities, change stock or approve anything.
-- 15 code checks decide the verdict. A rejected plan cannot be dispatched by any route.
+- 15 plan checks, plus 10 multi-resource checks and a check that no text claims stock moved or a human approved, decide the verdict. A rejected plan cannot be dispatched by any route.
 - Every step has step, tool-call and time limits, one retry and cancellation. If the model is unavailable, the step falls back to a deterministic answer that is labelled as such.
 - Every model call, tool call, validation, retry and error is stored as an event. The **Agent command centre** page shows only those stored events.
 
@@ -162,16 +179,16 @@ cd backend && WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010 .venv/bin/pytest t
 cd web && npx playwright install chromium && npm run test:e2e
 ```
 
-Agent evaluation: 35 cases (normal, missing, stale, conflicting and malicious input, source and tool failure, broken or slow model, invented figures, infeasible allocation). They run in deterministic mode inside pytest. To run them on the real model and write measured results to `docs/evals/`:
+Agent evaluation: 49 cases (normal, missing, stale, conflicting and malicious input, source and tool failure, broken or slow model, invented figures, infeasible allocation, and 14 multi-resource cases such as substitution attempts, damaged or stale stock, partial and duplicate delivery). They run in deterministic mode inside pytest. To run them on the real model and write measured results to `docs/evals/`:
 
 ```bash
 cd backend && .venv/bin/python -m evals.run --provider ollama --offline
 ```
 
 Latest results (18 Dec 2026, details in [docs/TEST_REPORT.md](docs/TEST_REPORT.md)):
-- **Backend:** 281 passed, 5 skipped. The skipped tests need DynamoDB Local, LocalStack or a second instance.
-- **Browser (Playwright + axe):** 50 passed, 1 skipped (the opt-in screenshot refresh).
-- **Agent evaluation:** deterministic 35/35. Qwen3 4B 34/35: the one failure was a real bug, now fixed, and the re-run passes. Details in [docs/AGENT_EVALUATION.md](docs/AGENT_EVALUATION.md).
+- **Backend:** 340 passed, 5 skipped (281 before the multi-resource upgrade). The skipped tests need DynamoDB Local, LocalStack or a second instance.
+- **Browser (Playwright + axe):** 55 passed, 1 skipped (the opt-in screenshot refresh).
+- **Agent evaluation:** deterministic 49/49. Qwen3 4B on the earlier 35 cases: 34/35; the one failure was a real bug, now fixed, and the re-run passes. Details in [docs/AGENT_EVALUATION.md](docs/AGENT_EVALUATION.md).
 - **Load (local only):** 20 users for 60 s, 0 failures, p95 66 ms.
 
 ## Optimisation experiments
@@ -182,6 +199,7 @@ The Optimiser page has **Run experiment** (or `POST /v1/optimizations/experiment
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): system design, agents, data model, optimiser formulation, security model
 - [docs/STATUS.md](docs/STATUS.md): what is done, evidence, next steps and blockers
+- [docs/MULTI_RESOURCE_DELIVERY_REPORT.md](docs/MULTI_RESOURCE_DELIVERY_REPORT.md): the multi-resource upgrade, feature by feature, with formulas and test evidence
 - [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md): the three-minute demo
 - [docs/TEST_REPORT.md](docs/TEST_REPORT.md) · [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) · [docs/HACKATHON_WRITEUP.md](docs/HACKATHON_WRITEUP.md)
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): health and metrics, what each alert means, backup and a tested restore, incidents

@@ -1,0 +1,72 @@
+# Multi-resource upgrade: delivery report
+
+18 Dec 2026, branch `stage-completion` (local commits 1447d2c, 179a330, 8e707da and the docs commit after them; nothing pushed). Labels: IMPLEMENTED AND TESTED · IMPLEMENTED, NOT FULLY TESTED · PARTIALLY IMPLEMENTED · NOT IMPLEMENTED · BLOCKED. All operational figures are SIMULATED DATA — NOT VERIFIED FIELD OBSERVATIONS.
+
+## 1. Initial state
+Branch `stage-completion` at e708183, clean tree. pytest 281 passed / 5 skipped; Playwright 50 passed / 1 skipped. Blanket-only: one stock figure per location, one-resource MILP, dispatch moved stock at confirmation.
+
+## 2. Existing capabilities verified
+Four Strands agents (Supervisor, Field Intelligence, Optimiser, Verifier) with typed read-only tools and deterministic fallback; Qwen3 4B Instruct on local Ollama (present: `qwen3:4b-instruct`); 15-check Verifier; low/base/high robust planning; Agent command centre reading stored events; 35-case evaluation; TOTP, RBAC + Cedar, sessions, CSRF, audit; Memory and DynamoDB repositories. SAM local / DynamoDB Local / LocalStack were verified on 17–18 Dec before the upgrade (`docs/aws/`); not re-run now (§13).
+
+## 3. New features
+| Feature | Status |
+|---|---|
+| 8-resource catalogue, REUSABLE/ISSUED, units, sizes, issue policy, load factor | IMPLEMENTED AND TESTED |
+| Stock ledger (on hand, reserved, quarantined, incoming, version, provenance) + immutable movements | IMPLEMENTED AND TESTED |
+| Per-site per-resource daily requirements, weather rules table, six states with explanations | IMPLEMENTED AND TESTED |
+| Staged `x[s,d,r]` MILP, fairness relaxation reporting, fallback labelling, per-resource baselines | IMPLEMENTED AND TESTED |
+| Scenarios D (population +35 %), E (delayed incoming), F (warehouse D1 loses 60 %) | IMPLEMENTED AND TESTED |
+| Multi-item dispatch: reserve, in transit, good/damaged receipt, SHORT/FAILED, reconcile returned/lost | IMPLEMENTED AND TESTED |
+| Aggregate issue records (no person data) | IMPLEMENTED AND TESTED |
+| Agent tools `get_resource_requirements`, `get_multi_resource_plan`; 10 Verifier checks + claim check; 14 eval cases | IMPLEMENTED AND TESTED |
+| Clothing-size optimisation | NOT IMPLEMENTED (sizes recorded only; scope cut) |
+| OSM road routing | NOT IMPLEMENTED (scope cut) |
+| Ledger on DynamoDB Local / LocalStack | IMPLEMENTED, NOT FULLY TESTED (moto only) |
+
+## 4. Modified features
+Weather adds `precipitation_sum`. Legacy blanket count, approve and confirm keep their API and semantics but sync the ledger; each pipeline subtracts the other's reservations. Overview, Gap radar, Optimiser, Dispatch pages gain multi-resource panels; navigation gains Inventory. Cedar gains `record_issue`, `reconcile_dispatch`.
+
+## 5. Database and migration
+New single-table items `STOCK`, `MOV`, `ISSUE`, `MRUN` (ARCHITECTURE.md). `ensure_ledger()` runs at start-up: creates a blanket record from `Location.stock` with one `MIGRATED` movement only where none exists (idempotent, tested). Nothing is deleted; `Location.stock` is kept as a mirror. Rollback: delete the four new item types; the legacy fields remain authoritative for the blanket-only pipeline.
+
+## 6. API changes (additive)
+GET `/v1/resources`, `/v1/resource-requirements`, `/v1/resource-overview`, `/v1/inventory`, `/v1/inventory/movements`, `/v1/issues`, `/v1/optimizations/multi[/{id}]`; PUT `/v1/inventory/{site}/count`; POST `/v1/issues`, `/v1/optimizations/multi`, `/v1/dispatches/multi`, `/v1/dispatches/{plan}/lines/{line}/reconcile`. `DeliveryConfirm` gains `received_damaged` (default 0). No existing route changed shape.
+
+## 7. Frontend
+New Inventory page (filters, provenance, movements). Resources-tonight panel (Overview); requirements and site states (Gap radar); multi-resource optimiser with per-resource baseline table (Optimiser); good/damaged receipt and reconcile form (Dispatch). Theme and design unchanged; axe clean in both themes; no overflow at 375 px.
+
+## 8. Demand formulas (PLANNING ASSUMPTION — NOT AN OFFICIAL STANDARD)
+Reusable: `target = ceil(people × per_person × weather factors) + reserve` (reserve = `ceil(base × shelter_reserve_pct)` at shelters); `net = max(0, target − projected supply)`. Issued: `eligible = ceil(people × eligible_share × factor)`, `issue_target = ceil(eligible × per_person × factor)`, `remaining = max(0, issue_target − confirmed issues in the last 7 days)`, `net = max(0, remaining + reserve − projected supply)`. Projected supply = on hand − quarantined − reserved + confirmed incoming due within 24 h + inbound in transit; stale or unknown counts are never counted as supply. Weather: thermals eligibility ×1.25 at ≤ 4 °C; caps, gloves, shawls ×1.25 at wind ≥ 15 km/h; socks ×2 at precipitation ≥ 1 mm; blankets ×1.5 and jackets ×1.25 in SEVERE. CRITICAL when the shortage is ≥ 50 % of the requirement (configurable).
+
+## 9. Optimisation model
+See ARCHITECTURE.md "Multi-resource optimiser": surplus, shortage, vehicle (400 units) and source (1,200 units/cycle) capacity in blanket-equivalent load units, fairness floors; stages severity-weighted fulfilment → load-km → routes. Stale, unknown, unverified (unless approved) and quarantined stock never used; no substitution.
+
+## 10. Inventory event lifecycle
+PROPOSED (none) → APPROVED (RESERVE) → DISPATCHED (DISPATCH_OUT, in transit) → CONFIRMED (RECEIVE good, RECEIVE_DAMAGED quarantined; DELIVERED / SHORT / FAILED) → reconcile (RETURN or LOST, coordinator). Cancel only before dispatch (RELEASE). Duplicate approve/dispatch/confirm refused; version checks; idempotency keys; one transaction per step.
+
+## 11. Agents and model
+Strands Agents with Qwen3 4B Instruct on Ollama (local), deterministic fallback. Agents read only; the solver sets quantities; humans approve, dispatch and confirm. Qwen evaluation result: see `docs/TEST_REPORT.md`.
+
+## 12. Live connectors verified (18 Dec ~19:24 IST)
+Open-Meteo: HTTP 200, fresh. NDMA SACHET: HTTP 200, feed parsed, 0 Delhi-relevant items at that time. DUSIB: disabled by default (terms not confirmed); never used to infer stock or population. OSM/Overpass: not used.
+
+## 13. Local AWS tooling
+BLOCKED this session: Docker daemon not running, so LocalStack, DynamoDB Local and SAM local were not re-run after the upgrade. Pre-upgrade evidence (17–18 Dec) is in `docs/aws/`. Nothing is deployed to AWS Cloud.
+
+## 14. Tests (real results, 18 Dec)
+pytest 340 passed, 5 skipped (281 + 59 new; no regressions). Playwright 55 passed, 1 skipped. tsc and eslint clean. Deterministic eval 49/49. gitleaks history clean; npm audit 0. Bandit, pip-audit not run locally (not installed).
+
+## 15. Limitations
+Simulated operations data; planning assumptions not validated; no size optimisation; distances are estimates; no storage-capacity constraint; legacy and ledger plans coexist; ledger untested on real DynamoDB Local; no field validation; not production-ready.
+
+## 16. Commands
+README "Quick start": `cd backend && .venv/bin/uvicorn app.main:app --port 8787`; `cd web && npm run dev`; tests `cd backend && .venv/bin/pytest`, `cd web && npx playwright test`; eval `cd backend && .venv/bin/python -m evals.run --provider ollama --offline`.
+
+## 17. Demo
+`docs/DEMO_SCRIPT.md` (scenario B, under three minutes, real measured figures).
+
+## 18. Submission readiness
+- [x] Tests green, docs updated, AI tools disclosed (`docs/HACKATHON_WRITEUP.md`).
+- [ ] Demo recorded (team).
+- [ ] Official rules and deadline re-checked by the team; eligibility declared by the participants themselves.
+- [ ] Repository publication and submission: only with the team's explicit approval.
