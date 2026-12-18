@@ -21,7 +21,7 @@ Four Strands agents (Supervisor, Field Intelligence, Optimiser, Verifier) with t
 | Agent tools `get_resource_requirements`, `get_multi_resource_plan`; 10 Verifier checks + claim check; 14 eval cases | IMPLEMENTED AND TESTED |
 | Clothing-size optimisation | NOT IMPLEMENTED (sizes recorded only; scope cut) |
 | OSM road routing | NOT IMPLEMENTED (scope cut) |
-| Ledger on DynamoDB Local / LocalStack | IMPLEMENTED, NOT FULLY TESTED (moto only) |
+| Ledger on DynamoDB Local / LocalStack DynamoDB | IMPLEMENTED AND TESTED |
 
 ## 4. Modified features
 Weather adds `precipitation_sum`. Legacy blanket count, approve and confirm keep their API and semantics but sync the ledger; each pipeline subtracts the other's reservations. Overview, Gap radar, Optimiser, Dispatch pages gain multi-resource panels; navigation gains Inventory. Cedar gains `record_issue`, `reconcile_dispatch`.
@@ -51,13 +51,13 @@ Strands Agents with Qwen3 4B Instruct on Ollama (local), deterministic fallback.
 Open-Meteo: HTTP 200, fresh. NDMA SACHET: HTTP 200, feed parsed, 0 Delhi-relevant items at that time. DUSIB: disabled by default (terms not confirmed); never used to infer stock or population. OSM/Overpass: not used.
 
 ## 13. Local AWS tooling
-BLOCKED this session: Docker daemon not running, so LocalStack, DynamoDB Local and SAM local were not re-run after the upgrade. Pre-upgrade evidence (17–18 Dec) is in `docs/aws/`. Nothing is deployed to AWS Cloud.
+Re-run after the upgrade, 18 Dec 20:34 IST (Docker 29.10.2). **DynamoDB Local** 2.6: 14/14 tests, including the multi-resource ledger lifecycle, stale-version conflict and multi-item dispatch with short receipt over HTTP. **LocalStack** 2026.12.0 (started with `lstk start`, Community licence, dummy credentials): DynamoDB, S3, SNS, SQS, EventBridge and Lambda report available; the ledger tests pass on its DynamoDB (4/4) and the S3/SNS/EventBridge round trip passes. **SAM local**: images not rebuilt after the upgrade; pre-upgrade evidence in `docs/aws/`. SQS is reported available but not used by the app. Everything is local emulation; nothing is deployed to AWS Cloud.
 
 ## 14. Tests (real results, 18 Dec)
-pytest 340 passed, 5 skipped (281 + 59 new; no regressions). Playwright 55 passed, 1 skipped. tsc and eslint clean. Deterministic eval 49/49; Qwen3 4B 47/49 (see §11). gitleaks history clean; npm audit 0. Bandit, pip-audit not run locally (not installed).
+pytest 340 passed, 5 skipped without local AWS services; **347 passed, 0 skipped** with DynamoDB Local and LocalStack running (no regressions). Playwright 55 passed, 1 skipped. tsc and eslint clean. Deterministic eval 49/49; Qwen3 4B 47/49 (see §11). gitleaks history clean; npm audit 0. Bandit, pip-audit not run locally (not installed).
 
 ## 15. Limitations
-Simulated operations data; planning assumptions not validated; no size optimisation; distances are estimates; no storage-capacity constraint; legacy and ledger plans coexist; ledger untested on real DynamoDB Local; no field validation; not production-ready.
+Simulated operations data; planning assumptions not validated; no size optimisation; distances are estimates; no storage-capacity constraint; legacy and ledger plans coexist; SAM local images not rebuilt; no field validation; not production-ready.
 
 ## 16. Commands
 README "Quick start": `cd backend && .venv/bin/uvicorn app.main:app --port 8787`; `cd web && npm run dev`; tests `cd backend && .venv/bin/pytest`, `cd web && npx playwright test`; eval `cd backend && .venv/bin/python -m evals.run --provider ollama --offline`.

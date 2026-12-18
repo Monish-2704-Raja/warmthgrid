@@ -5,7 +5,7 @@ Latest full run: **18 Dec 2026**, macOS (Apple M5, 16 GB), Python 3.12.14, Node 
 | Suite | Command | Result (18 Dec) |
 |---|---|---|
 | Backend (pytest) | `cd backend && .venv/bin/pytest` | **340 passed, 5 skipped** (multi-resource upgrade; baseline before it: 281 passed, 5 skipped, no failures). The 5 skipped are unchanged. The skipped tests need DynamoDB Local, LocalStack or a second instance (see below). |
-| Backend against DynamoDB Local / LocalStack | `WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010` / `WG_TEST_LOCALSTACK_URL=http://localhost:4566` | Passed on 18 Dec (Stage 5 and Stage 7 runs), before the upgrade. **Not re-run after it:** the Docker daemon was not running in this session. The new DynamoDB ledger code is covered only by `test_multi_resource_ledger_on_dynamodb` on the in-process moto emulator. |
+| Backend against DynamoDB Local / LocalStack | `WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010` / `WG_TEST_LOCALSTACK_URL=http://localhost:4566` | **Re-run after the upgrade (18 Dec 20:34 IST, Docker 29.10.2):** with both endpoints set, the full backend suite is **347 passed, 0 skipped**. DynamoDB Local tests 14/14, including two new ledger tests (lifecycle and stale-version conflict; multi-item dispatch with short receipt and reconcile over HTTP). The same ledger tests pass on LocalStack's DynamoDB (4/4). LocalStack 2026.12.0 (`lstk start`, Community licence): S3, SNS, EventBridge round trip passes (`test_cloud.py` 19/19). |
 | Browser (Playwright + axe) | `cd web && npx playwright test` | **55 passed, 1 skipped** (the screenshot refresh runs only with `WG_SHOTS_DIR`) |
 | Type check, lint | `npx tsc --noEmit`, `npx eslint .` | clean |
 | Agent evaluation, deterministic | `python -m evals.run --provider deterministic --offline` | **49 / 49**, including 14 multi-resource cases (`docs/evals/deterministic.json`) |
@@ -43,7 +43,7 @@ The load test ran one uvicorn process with in-memory storage and the determinist
 | `test_ops.py` | 5 | Metrics endpoint, source-failure alerts |
 | `test_dynamo.py` | 6 | DynamoDB repository on moto: conditional writes, transactions, idempotency, multi-resource ledger |
 | `test_backup.py` | 4 | Backup, verify, restore into empty targets, tampered backup refused |
-| `test_dynamodb_local.py` | 2 | Workflow and agent run against real DynamoDB Local |
+| `test_dynamodb_local.py` | 4 | Workflow, agent run and the multi-resource ledger (lifecycle, conflicts, short delivery over HTTP) against real DynamoDB Local |
 
 ## Browser: 56 tests
 
@@ -100,7 +100,6 @@ Covers directive items 1–27: blanket data preserved by an idempotent migration
 
 ## Not covered
 
-- Multi-resource ledger against DynamoDB Local or LocalStack (Docker not running this session; moto only).
 - Clothing sizes are stored but not optimised.
 - Real AWS cloud services. Nothing is deployed (no account), so the cloud template is linted but not run.
 - Browsers other than Chromium; load against a deployed service; an external penetration test.

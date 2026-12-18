@@ -21,6 +21,7 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 
 ## Verified (18 Dec, after the upgrade)
 - pytest 340 passed, 5 skipped. Playwright 55 passed, 1 skipped (opt-in screenshots). tsc, eslint clean.
+- With DynamoDB Local + LocalStack (20:34 IST): full backend 347 passed, 0 skipped; ledger tests pass on both.
 - Deterministic eval 49/49. Qwen3 4B 47/49 (2 harness false positives, fixed; both pass on re-run). gitleaks history: no leaks. npm audit: 0 vulnerabilities.
 - Scenario B (8 resources): MILP optimal in all stages; critical shortages left 27 vs 30 (proportional) vs 39 (nearest);
   load-km 5,103 vs 5,321 vs 5,581; proportional is more even (Jain). Reported as a trade-off.
@@ -29,8 +30,7 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 - Nothing in progress. Tier 4 documents and delivery report done.
 
 ## Blocked
-- LocalStack / DynamoDB Local / SAM local re-verification: Docker daemon not running this session. New ledger code is
-  tested on moto only. Earlier LocalStack evidence (pre-upgrade) remains in `docs/aws/`.
+- SAM local Lambda images not rebuilt after the upgrade (not needed for the storage tests; pre-upgrade evidence in `docs/aws/`).
 - Bandit, pip-audit, ruff: not installed locally; not installed per directive. CI runs Bandit and pip-audit.
 
 ## Scope cuts
@@ -41,5 +41,4 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 - AWS cloud: nothing deployed (no account). Bedrock not exercised.
 
 ## Next
-- Start Docker and re-run DynamoDB Local / LocalStack tests if wanted.
 - Record the demo (`docs/DEMO_SCRIPT.md`). Publication and submission need the team's explicit approval.

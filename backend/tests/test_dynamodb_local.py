@@ -79,3 +79,19 @@ def test_agent_run_events_and_proposal_persist_in_dynamodb_local(local_client):
     plan = client.post(f"/v1/agent/workflows/{wf['id']}/propose", headers=COORD)
     assert plan.status_code == 201, plan.text
     assert client.post(f"/v1/agent/workflows/{wf['id']}/propose", headers=COORD).status_code == 409
+
+
+def test_multi_resource_ledger_on_dynamodb_local(local_client):
+    """The multi-resource ledger lifecycle (migration, reserve, dispatch, receipt, stale-version conflict, reset)
+    on real DynamoDB Local: the same assertions as the moto test, against AWS's own local engine."""
+    from tests.test_dynamo import test_multi_resource_ledger_on_dynamodb
+    _, repo = local_client
+    test_multi_resource_ledger_on_dynamodb(repo)
+
+
+
+def test_multi_resource_short_delivery_over_http_on_dynamodb_local(local_client):
+    """Multi-item dispatch through the API on DynamoDB Local: approve, dispatch, short receipt, reconcile as lost."""
+    from tests.test_multi_resource import test_api_end_to_end
+    client, _ = local_client
+    test_api_end_to_end(client)
