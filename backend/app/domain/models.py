@@ -106,6 +106,8 @@ class OperationalSettings(BaseModel):
     # planning assumptions, not forecasts: low = fewer arrivals than estimated, high = more.
     demand_low: float = Field(default=0.85, ge=0.5, le=1.0)
     demand_high: float = Field(default=1.20, ge=1.0, le=2.0)
+    # An approval is a decision about tonight's stock and weather; it lapses if not dispatched in time.
+    approval_valid_hours: float = Field(default=6.0, gt=0, le=48)
 
 
 # ---------------------------------------------------------------- weather

@@ -142,6 +142,14 @@ def agent_status(request: Request, fresh: bool = Query(default=False)):
     return envelope(request, provider_status(request.app.state.settings, fresh=fresh).as_dict())
 
 
+@router.get("/agent/models")
+def agent_models(request: Request, pf: Platform = Depends(platform)):
+    """Model registry: licence, deployment state, availability, measured latency and evaluation, last use."""
+    from app.agents.model_registry import registry
+
+    return envelope(request, registry(request.app.state.settings, pf.repo.list_workflows(50)))
+
+
 # ------------------------------------------------------------------ agent workflows
 @router.post("/agent/workflows", status_code=202)
 def start_workflow(request: Request, body: WorkflowRequest = Body(default_factory=WorkflowRequest),

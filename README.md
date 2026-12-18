@@ -169,8 +169,8 @@ cd backend && .venv/bin/python -m evals.run --provider ollama --offline
 ```
 
 Latest results (18 Dec 2026, details in [docs/TEST_REPORT.md](docs/TEST_REPORT.md)):
-- **Backend:** 266 passed, 5 skipped. The skipped tests need DynamoDB Local, LocalStack or a second instance.
-- **Browser (Playwright + axe):** 49 passed, 1 skipped (the opt-in screenshot refresh).
+- **Backend:** 281 passed, 5 skipped. The skipped tests need DynamoDB Local, LocalStack or a second instance.
+- **Browser (Playwright + axe):** 50 passed, 1 skipped (the opt-in screenshot refresh).
 - **Agent evaluation:** deterministic 35/35. Qwen3 4B 34/35: the one failure was a real bug, now fixed, and the re-run passes. Details in [docs/AGENT_EVALUATION.md](docs/AGENT_EVALUATION.md).
 - **Load (local only):** 20 users for 60 s, 0 failures, p95 66 ms.
 
@@ -187,6 +187,7 @@ The Optimiser page has **Run experiment** (or `POST /v1/optimizations/experiment
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): health and metrics, what each alert means, backup and a tested restore, incidents
 - [docs/AWS_DEPLOYMENT_GUIDE.md](docs/AWS_DEPLOYMENT_GUIDE.md) · [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)
 - [docs/OPTIMISATION_METHODOLOGY.md](docs/OPTIMISATION_METHODOLOGY.md) · [docs/AGENT_EVALUATION.md](docs/AGENT_EVALUATION.md) · [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) (acceptance checklist)
+- [docs/COMPLETION_REPORT.md](docs/COMPLETION_REPORT.md) (per-feature status) · [docs/PRIVACY_AND_RETENTION.md](docs/PRIVACY_AND_RETENTION.md)
 
 ## Repository layout
 

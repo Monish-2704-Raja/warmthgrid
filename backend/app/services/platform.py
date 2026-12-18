@@ -6,7 +6,7 @@ import hashlib
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.data.seed import build_seed
 from app.security import cedar_authz
@@ -406,6 +406,8 @@ class Platform:
             if plan.id == exclude_plan or plan.status not in {DispatchStatus.APPROVED, DispatchStatus.DISPATCHED,
                                                                DispatchStatus.PARTIALLY_DELIVERED}:
                 continue
+            if self._approval_expired(plan):
+                continue  # a lapsed approval no longer holds stock
             for ln in plan.lines:
                 if ln.status in ("PENDING", "IN_TRANSIT"):
                     res[ln.source_id] = res.get(ln.source_id, 0) + ln.quantity
@@ -472,8 +474,20 @@ class Platform:
         return self._transition(p, plan_id, version, {DispatchStatus.PROPOSED}, DispatchStatus.REJECTED, "rejected", note,
                                 lambda pl: {"reviewed_by": p.user_id, "reviewed_at": _now(), "review_note": note})
 
+    def _approval_expired(self, plan: DispatchPlan) -> bool:
+        if plan.status != DispatchStatus.APPROVED or plan.reviewed_at is None:
+            return False
+        hours = self.repo.get_settings().approval_valid_hours
+        return _now() - plan.reviewed_at > timedelta(hours=hours)
+
     def issue(self, p: Principal, plan_id: str, version: int) -> DispatchPlan:
         p.require(Role.COORDINATOR, action="issue_dispatch")
+        plan = self.repo.get_plan(plan_id)
+        if self._approval_expired(plan):
+            self.audit(p, "dispatch.approval_expired", "dispatch", plan_id, reviewed_at=plan.reviewed_at.isoformat())
+            raise ConflictError(f"the approval from {plan.reviewed_at:%d %b %H:%M} UTC has lapsed "
+                                f"({self.repo.get_settings().approval_valid_hours:g} h limit); cancel this plan and "
+                                "re-run the optimiser so it reflects current stock")
 
         def mutate(pl: DispatchPlan):
             return {"lines": [ln.model_copy(update={

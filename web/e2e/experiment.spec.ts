@@ -34,3 +34,15 @@ test("viewers cannot run experiments", async ({ page }) => {
   await page.goto("/optimiser");
   await expect(page.getByRole("button", { name: "Run experiment" })).toBeDisabled();
 });
+
+test("settings shows the model registry with routing and no invented cloud claims", async ({ page }) => {
+  await signIn(page, "coordinator");
+  await page.goto("/settings");
+  await page.getByText(/Model registry \(\d+ entries\)/).click();
+  const table = page.getByRole("table", { name: /Registered models/ });
+  await expect(table.getByText("qwen3:4b-instruct")).toBeVisible();
+  await expect(table.getByText("not deployed (no AWS account)")).toBeVisible();
+  await expect(page.getByText(/Runs will use deterministic/)).toBeVisible(); // e2e API runs without a model
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+});

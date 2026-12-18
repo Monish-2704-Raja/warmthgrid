@@ -14,7 +14,7 @@ Status words: **Verified locally** means implemented, run and tested on this Mac
 | Role permissions (code check + Cedar, deny by default) | Verified locally | `test_cedar.py` checks that code and Cedar agree for every role × action |
 | Messages | Verified locally | `test_messaging.py`, `auth.spec.ts` |
 | Dispatch: approve, dispatch, confirm, inventory moves | Verified locally | `workflow.spec.ts`, `test_api.py` |
-| Inventory concurrency (versions, transactions, idempotency) | Verified locally | `test_api.py`, `test_dynamo.py`, DynamoDB Local tests |
+| Inventory concurrency (versions, transactions, idempotency, races, lapsed approvals) | Verified locally | `test_api.py`, `test_dispatch_integrity.py`, `test_dynamo.py`, DynamoDB Local tests |
 | Audit history | Verified locally | `workflow.spec.ts` checks the audit entries |
 | Map, charts, light and dark themes | Verified locally | `map.spec.ts`, axe on every page, light/dark screenshots |
 
@@ -35,6 +35,7 @@ Status words: **Verified locally** means implemented, run and tested on this Mac
 | Labelled deterministic fallback | Verified locally | Every fallback step says so on screen and in events |
 | Traces persisted, Command Centre shows recorded events only | Verified locally | `command.spec.ts` compares on-screen rows with stored events |
 | Agent evaluation | Verified locally | Deterministic 35/35. Qwen3 4B 34/35; the failure was fixed and the re-run passes ([AGENT_EVALUATION.md](docs/AGENT_EVALUATION.md)) |
+| Model registry and routing | Verified locally | `test_model_registry.py`; Settings page |
 | Bedrock / SageMaker providers | Not run | Code path for Bedrock exists; SageMaker is interface only; no AWS account |
 
 ### Demand and optimisation
@@ -59,8 +60,8 @@ Status words: **Verified locally** means implemented, run and tested on this Mac
 ### Quality
 | Criterion | Status | Evidence |
 |---|---|---|
-| Backend suite | Verified locally | 266 passed, 5 skipped (18 Dec) |
-| Browser suite with axe | Verified locally | 49 passed, 1 skipped (18 Dec) |
+| Backend suite | Verified locally | 281 passed, 5 skipped (18 Dec) |
+| Browser suite with axe | Verified locally | 50 passed, 1 skipped (18 Dec) |
 | Security scans | Verified locally | Bandit, pip-audit, npm audit, cfn-lint, gitleaks |
 | Load test | Verified locally | 20 users for 60 s, 0 failures, p95 66 ms (one local process) |
 | Backup and tested restore | Verified locally | `test_backup.py`; restore into JSON files and DynamoDB Local |
@@ -72,7 +73,7 @@ Status words: **Verified locally** means implemented, run and tested on this Mac
 - Road distance is haversine × road factor, not a routing engine.
 - The priority weights and demand surge are stated assumptions, not calibrated values.
 - SMS and email delivery are not implemented. SNS publishing is emulated only.
-- No external penetration test or legal privacy review has been done.
+- No external penetration test or legal privacy review has been done. Data inventory and gaps: [docs/PRIVACY_AND_RETENTION.md](docs/PRIVACY_AND_RETENTION.md). TOTP secrets are not app-encrypted (SR-18).
 
 ## Needs the team
 - Whether to open a PR from `stage-completion` to `main` (that is what runs CI).

@@ -13,11 +13,12 @@ Branch `stage-completion`. Acceptance checklist with evidence: `DEVELOPMENT_STAT
 - Stage 7: shared DynamoDB sign-in limit; metrics, alarms and source-failure alerts; backup with a tested restore; 35 eval cases.
 - Stage 8 (18 Dec): strategy experiments on identical inputs (nearest, proportional, MILP, robust pick, CVaR-MILP), scored on 300 held-out samples. Measures: mean, VaR and CVaR of unmet people, plus sensitivity sweeps and an input digest with seed for repeats. API `POST /v1/optimizations/experiment`; panel on the Optimiser page.
   - Demand-estimate evaluation: estimates are stored and scored against later headcounts. It says "insufficient data" until 10 pairs exist (`GET /v1/evaluations/demand`).
+  - Model registry (`GET /v1/agent/models`, Settings): licence, deployment, availability and quantisation/context read from Ollama, measured results, last model answer; routing never switches provider. Approvals lapse after 6 h (setting); dispatch-integrity tests including 8-thread races. PRIVACY_AND_RETENTION and COMPLETION_REPORT (Part S format) written.
   - Load test run. Screenshots refreshed. OPTIMISATION_METHODOLOGY and AGENT_EVALUATION written; DEVELOPMENT_STATUS rewritten.
 
 ## Test evidence (18 Dec)
-- Pytest 266 passed, 5 skipped (the skips need DynamoDB Local, LocalStack or a second instance; they passed in the Stage 5/7 runs).
-- Playwright 49 passed, 1 skipped (screenshot refresh); axe clean on every page. tsc and ESLint clean.
+- Pytest 281 passed, 5 skipped (the skips need DynamoDB Local, LocalStack or a second instance; they passed in the Stage 5/7 runs).
+- Playwright 50 passed, 1 skipped (screenshot refresh); axe clean on every page. tsc and ESLint clean.
 - Evals: deterministic 35/35. Qwen3 4B 34/35, schema valid 96.9 %, median 67 s. The failure (`inject-html`: the Verifier fallback quoted an injected claim and crashed the run) is fixed, and the re-run passes.
 - Scans: Bandit (no medium/high), pip-audit and npm audit 0, cfn-lint clean, gitleaks history clean.
 - Load (local, one process): 20 users for 60 s, 41,926 requests, 0 failures, p95 66 ms.

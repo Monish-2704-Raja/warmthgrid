@@ -4,9 +4,9 @@ Latest full run: **18 Dec 2026**, macOS (Apple M5, 16 GB), Python 3.12.14, Node 
 
 | Suite | Command | Result (18 Dec) |
 |---|---|---|
-| Backend (pytest) | `cd backend && .venv/bin/pytest` | **266 passed, 5 skipped**. The skipped tests need DynamoDB Local, LocalStack or a second instance (see below). |
+| Backend (pytest) | `cd backend && .venv/bin/pytest` | **281 passed, 5 skipped**. The skipped tests need DynamoDB Local, LocalStack or a second instance (see below). |
 | Backend against DynamoDB Local / LocalStack | `WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010` / `WG_TEST_LOCALSTACK_URL=http://localhost:4566` | Passed on 18 Dec (Stage 5 and Stage 7 runs). Not re-run for this change, which touches no AWS code. |
-| Browser (Playwright + axe) | `cd web && npx playwright test` | **49 passed, 1 skipped** (the screenshot refresh runs only with `WG_SHOTS_DIR`) |
+| Browser (Playwright + axe) | `cd web && npx playwright test` | **50 passed, 1 skipped** (the screenshot refresh runs only with `WG_SHOTS_DIR`) |
 | Type check, lint | `npx tsc --noEmit`, `npx eslint .` | clean |
 | Agent evaluation, deterministic | `python -m evals.run --provider deterministic --offline` | **35 / 35** (`docs/evals/deterministic.json`) |
 | Agent evaluation, Qwen3 4B Instruct | `python -m evals.run --provider ollama --offline` | **34 / 35**; the failure was fixed and the re-run passes (see below) |
@@ -17,7 +17,7 @@ Latest full run: **18 Dec 2026**, macOS (Apple M5, 16 GB), Python 3.12.14, Node 
 
 The load test ran one uvicorn process with in-memory storage and the deterministic agent, on the same Mac, while the Qwen evaluation was using the GPU. It measures this machine, not a deployment.
 
-## Backend: 271 collected (266 passed, 5 skipped)
+## Backend: 286 collected (281 passed, 5 skipped)
 
 | File | Tests | Covers |
 |---|---|---|
@@ -32,6 +32,8 @@ The load test ran one uvicorn process with in-memory storage and the determinist
 | `test_auth.py` | 15 | Sign-in, lockout, two-step with replay rejected, recovery codes, idle timeout, forced password change, audit |
 | `test_robust.py` | 12 | Low/base/high plans; the recommended plan never over-draws a source |
 | `test_security.py` | 11 | Internal key, sessions on every data route, local-only settings refused in AWS, headers, body limit |
+| `test_dispatch_integrity.py` | 9 | Lapsed approvals cannot be dispatched and free their stock; 8 concurrent approvals or deliveries, exactly one wins and stock moves once; invalid quantities; bounded setting |
+| `test_model_registry.py` | 6 | Registry reads Ollama details, routes to the labelled fallback when the model is down, never claims cloud models, measured results from files, last model answer |
 | `test_experiments.py` | 10 | VaR/CVaR arithmetic, five strategies on identical inputs, reproducibility, CVaR-MILP optimal on its training samples, short sources, roles, demand-estimate pairing and metrics |
 | `test_messaging.py` | 8 | Channels by role, read state, validation, rate limit |
 | `test_providers.py` | 7 | Provider setting, Lambda refuses Ollama, model unreachable or missing |
@@ -42,7 +44,7 @@ The load test ran one uvicorn process with in-memory storage and the determinist
 | `test_backup.py` | 4 | Backup, verify, restore into empty targets, tampered backup refused |
 | `test_dynamodb_local.py` | 2 | Workflow and agent run against real DynamoDB Local |
 
-## Browser: 50 tests
+## Browser: 51 tests
 
 | Spec | Tests | Covers |
 |---|---|---|
@@ -51,7 +53,7 @@ The load test ran one uvicorn process with in-memory storage and the determinist
 | `auth.spec.ts` | 9 | Redirects, generic errors, server-side sign-out, cookie flags, cross-site writes refused, admin-only pages, forced two-step enrolment, messages |
 | `navigation.spec.ts` | 5 | Every page without console errors, simulated-data label, skip link, reduced motion, server health panel |
 | `command.spec.ts` | 3 | Agent command centre: run, propose and approve the verified plan; viewers read only; 375 px |
-| `experiment.spec.ts` | 2 | Strategy experiment: five strategies, sensitivity sweeps, reproducibility line, axe clean; viewers cannot run it |
+| `experiment.spec.ts` | 3 | Strategy experiment: five strategies, sensitivity sweeps, reproducibility line, axe clean; viewers cannot run it; model registry on Settings (axe clean) |
 | `map.spec.ts` | 2 | Map canvas, site selection, filters |
 | `workflow.spec.ts` | 2 | Field report → optimiser → approve → dispatch → confirm delivery → stock moves by exactly the delivered amount, audit entries; viewers blocked |
 | `mode.spec.ts` | 1 | Live mode hides the simulated pilot |

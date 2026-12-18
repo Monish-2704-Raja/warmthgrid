@@ -239,6 +239,7 @@ export interface OpSettings {
   road_factor: number;
   fresh_hours: number;
   stale_hours: number;
+  approval_valid_hours: number;
   approved_unverified_sources: string[];
 }
 

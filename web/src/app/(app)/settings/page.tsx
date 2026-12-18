@@ -1,5 +1,6 @@
 "use client";
 
+import { ModelRegistry } from "@/components/model-registry";
 import { Monitor, Moon, RotateCcw, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge, Button, ErrorState, InlineError, Loading, PageHeader, Panel, cx } from "@/components/ui/primitives";
@@ -111,6 +112,7 @@ export default function SettingsPage() {
         <div className="space-y-4">
           <Panel title="Language model" description="Models explain and check plans. They never set quantities, change stock or approve dispatches. When the model is unavailable, explanations are deterministic and labelled.">
             <ModelStatus />
+            <ModelRegistry />
           </Panel>
           <Panel title="Appearance" description="Applies to this browser only.">
             <Appearance />
@@ -150,6 +152,7 @@ export default function SettingsPage() {
               <legend className="mb-2 text-sm font-medium">Data freshness and stock</legend>
               <NumField id="fresh" label="Verified if newer than (h)" min={1} max={72} value={s.fresh_hours} onChange={(v) => set("fresh_hours", v)} disabled={!canEdit} />
               <NumField id="stale" label="Stale after (h)" min={1} max={168} value={s.stale_hours} onChange={(v) => set("stale_hours", v)} disabled={!canEdit} />
+              <NumField id="approval" label="Approval valid for (h)" hint="An approved plan not dispatched within this time must be re-planned" step={0.5} min={0.5} max={48} value={s.approval_valid_hours} onChange={(v) => set("approval_valid_hours", v)} disabled={!canEdit} />
               <NumField id="reserve" label="Shelter walk-in reserve (%)" hint="Kept back at each shelter before its stock counts as spare" min={0} max={100} value={Math.round(s.shelter_reserve_pct * 100)} onChange={(v) => set("shelter_reserve_pct", v / 100)} disabled={!canEdit} />
             </fieldset>
             <div className="flex flex-wrap items-center gap-3">
