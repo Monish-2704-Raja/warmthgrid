@@ -231,6 +231,20 @@ class OptimisationRun(BaseModel):
     simulated: bool = True
 
 
+class DemandEstimate(BaseModel):
+    """One site's demand band as computed at planning time, kept to score it against later headcounts."""
+    id: str
+    run_id: str | None
+    location_id: str
+    estimated_at: datetime
+    basis_observation_id: str | None  # the headcount the estimate was built from
+    basis_observed_at: datetime | None
+    low: int
+    base: int
+    high: int
+    simulated: bool = True
+
+
 class OptimisationRequest(BaseModel):
     approved_unverified_sources: list[str] = Field(default_factory=list, max_length=50)
 

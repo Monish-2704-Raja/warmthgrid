@@ -68,7 +68,7 @@ test("data quality shows measured server health to coordinators", async ({ page 
   await page.goto("/data-quality");
   const panel = page.getByRole("region", { name: "Server health" }).or(page.locator("section", { hasText: "Server health" })).first();
   await expect(panel).toBeVisible();
-  await expect(panel.getByText("Requests", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("term").filter({ hasText: /^Requests$/ })).toBeVisible();
   await expect(panel.getByRole("table", { name: /busiest api routes/i })).toBeVisible();
   await expect(panel.getByRole("cell", { name: /\/overview/ }).first()).toBeVisible();
 });

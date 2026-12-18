@@ -1,55 +1,80 @@
 # Development status
 
-Last updated: 17 Dec 2026. Read this first when resuming work.
+Last updated: **18 Dec 2026** (Stage 8). The short running log is [docs/STATUS.md](docs/STATUS.md); measured test figures are in [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
 
-## Acceptance checklist (brief Part 16)
+Status words: **Verified locally** means implemented, run and tested on this Mac. **Emulated** means it runs against LocalStack or SAM local, not AWS. **Not done** and **Blocked** mean what they say. Nothing is deployed to AWS.
 
+## Acceptance checklist
+
+### Existing application
 | Criterion | Status | Evidence |
 |---|---|---|
-| Application starts successfully | Done | `uvicorn` on :8787, `next dev` on :3000; Playwright boots both |
-| Dashboard is functional | Done | Overview page; e2e navigation spec |
-| Real weather information loads | Done | Open-Meteo live forecast (LIVE scenario); cache, retries, fallback tested |
-| Simulated information is labelled | Done | "SIMULATED DATA — NOT VERIFIED FIELD OBSERVATIONS" on data pages, `simulated` badge in top bar; e2e checks it |
-| Field observations can be submitted | Done | Field report dialog; workflow e2e step 3 |
-| Vulnerability priorities calculated | Done | `assess()`; factor breakdown in Site detail |
-| Warmth gaps calculated | Done | Formula tests incl. unknown/stale handling |
-| Mathematical optimiser works | Done | HiGHS MILP, post-solve `verify()`, 25 random property instances |
-| Fairness constraints work | Done | Floor tests, infeasible-floor fallback test |
-| Three strategies compared | Done | Impact page; identical-input digest |
-| Impact analysis shows real calculations | Done | Computed per run; no hard-coded figures |
-| Agent explanations work when configured | Implemented, not run against Bedrock | Strands + BedrockModel path; needs AWS credentials with Bedrock access |
-| Deterministic fallback works | Done | All six topics tested |
-| Human approval works | Done | Role-gated approve/reject; e2e |
-| Delivery confirmation works | Done | Per-line confirm, duplicate and over-delivery blocked |
-| Inventory updates correctly | Done | e2e asserts source −q and destination +q only after confirmation |
-| Audit history available | Done | Audit panel + `GET /v1/audit-events` |
-| Scenario simulator works | Done | LIVE/A/B/C switch recomputes everything |
-| AWS infrastructure configured | Done (not deployed) | `infra/template.yaml`, `cfn-lint` clean; `amplify.yml` |
-| Local development without cloud credentials | Done | Default config is memory storage + deterministic agent fallback |
-| Critical automated tests pass | Done | 75 pytest, 27 Playwright (see docs/TEST_REPORT.md) |
-| No non-functional critical buttons | Done | Workflow e2e exercises every critical action |
-| No unresolved critical runtime errors | Done | e2e asserts no console errors across all pages |
-| Documentation complete | Done | README, ARCHITECTURE, docs/* |
-| Three-minute demo works | Done | docs/DEMO_SCRIPT.md follows the e2e-verified workflow |
+| Existing product preserved | Verified locally | All earlier pages and flows remain in the e2e suite (49 passed) |
+| Sign-in, two-step, recovery codes, sessions | Verified locally | `test_auth.py` (15), `auth.spec.ts` (9) |
+| Role permissions (code check + Cedar, deny by default) | Verified locally | `test_cedar.py` checks that code and Cedar agree for every role × action |
+| Messages | Verified locally | `test_messaging.py`, `auth.spec.ts` |
+| Dispatch: approve, dispatch, confirm, inventory moves | Verified locally | `workflow.spec.ts`, `test_api.py` |
+| Inventory concurrency (versions, transactions, idempotency) | Verified locally | `test_api.py`, `test_dynamo.py`, DynamoDB Local tests |
+| Audit history | Verified locally | `workflow.spec.ts` checks the audit entries |
+| Map, charts, light and dark themes | Verified locally | `map.spec.ts`, axe on every page, light/dark screenshots |
 
-## Not verified in this workspace
+### Live data
+| Criterion | Status | Evidence |
+|---|---|---|
+| Open-Meteo | Verified locally (live) | Cache, retry, timeout and validation tests; live smoke test |
+| NDMA SACHET (RSS + CAP, Delhi filter, classification) | Verified locally (live) | 2 cycles on 18 Dec; no Delhi alert was current then |
+| DUSIB occupancy (reuse approved by the team) | Verified locally (live) | 2 cycles, 382 shelters, no personal data stored |
+| Provenance, stale detection, failures never shown as current | Verified locally | `test_sources.py`, `test_live_mode.py` |
+| OpenStreetMap | Verified locally | Map tiles with attribution; no bulk Overpass queries |
 
-- **AWS deployment.** `sam`, `aws` and `docker` CLIs were not installed, so the stack was never built or deployed, and the Docker images were never built. The SAM template was validated with `cfn-lint` only.
-- **Bedrock explanations.** Code path exists; no Bedrock-enabled credentials were available, so every explanation seen in testing came from the deterministic explainer.
-- **DynamoDB** behaviour is tested against `moto`, not a real table.
+### Agentic AI
+| Criterion | Status | Evidence |
+|---|---|---|
+| Four Strands agents with real model inference | Verified locally | Qwen3 4B Instruct on Ollama; runs WF-6E3B093646 and others; `docs/evals/` |
+| Real tool calls, typed validated outputs, bounded turns/tools/time, retry, cancel | Verified locally | `test_workflow.py`; recorded events |
+| Labelled deterministic fallback | Verified locally | Every fallback step says so on screen and in events |
+| Traces persisted, Command Centre shows recorded events only | Verified locally | `command.spec.ts` compares on-screen rows with stored events |
+| Agent evaluation | Verified locally | 35/35 deterministic; Qwen result in TEST_REPORT |
+| Bedrock / SageMaker providers | Not run | Code path for Bedrock exists; SageMaker is interface only; no AWS account |
 
-## Known limitations / next steps
+### Demand and optimisation
+| Criterion | Status | Evidence |
+|---|---|---|
+| Low/base/high scenarios, uncertainty visible | Verified locally | `test_robust.py`; Command Centre table |
+| MILP, fairness, constraints, baselines | Verified locally | `test_engines.py` (incl. 25 random property instances) |
+| Sensitivity analysis, CVaR-MILP benchmark, reproducibility | Verified locally | `test_experiments.py`; [OPTIMISATION_METHODOLOGY.md](docs/OPTIMISATION_METHODOLOGY.md) |
+| Demand-estimate evaluation | Implemented, no real data yet | Pairs estimates with later headcounts; reports "insufficient data" until 10 pairs exist |
+| Candidate demand model, approval and rollback | Not done | No candidate model exists; estimator changes are manual, audited settings changes |
 
-1. The web app has no Cognito sign-in screen yet: in JWT mode it needs an auth flow (e.g. Amplify Auth) that attaches the ID token. Locally the role switcher stands in for sign-in.
-2. Location master data (adding/removing sites) is seed-only; no admin UI.
-3. Road distance is haversine × 1.3, not a routing engine.
-4. Dispatch notifications are SNS email only; no SMS/WhatsApp integration.
-5. Priority-score weights are prototype values chosen for transparency, not calibrated against outcome data.
+### AWS open-source tooling
+| Criterion | Status | Evidence |
+|---|---|---|
+| Strands Agents | Verified locally | As above |
+| SAM build and local Lambda execution | Emulated | `sam build`, `sam local start-api/start-lambda/invoke` |
+| LocalStack S3, SNS, EventBridge | Emulated | `docs/aws/localstack_evidence_2026-12-18.json` |
+| Cedar policies | Verified locally | `test_cedar.py` |
+| Local emulation kept apart from cloud | Verified locally | Local endpoints refused when `WG_ENV=aws`; UI labels "Emulated by LocalStack" |
+| Real AWS deployment | **Not deployed** | No AWS account (team decision, 17 Dec) |
 
-## Decisions log (short)
+### Quality
+| Criterion | Status | Evidence |
+|---|---|---|
+| Backend suite | Verified locally | 265 passed, 5 skipped (18 Dec) |
+| Browser suite with axe | Verified locally | 49 passed, 1 skipped (18 Dec) |
+| Security scans | Verified locally | Bandit, pip-audit, npm audit, cfn-lint, gitleaks |
+| Load test | Verified locally | 20 users for 60 s, 0 failures, p95 66 ms (one local process) |
+| Backup and tested restore | Verified locally | `test_backup.py`; restore into JSON files and DynamoDB Local |
+| CI | Configured | `.github/workflows/ci.yml` runs on push. Commits after 95a732e are not pushed, so CI has not run on them. |
+| Docker | Verified locally | `docker compose up --build`, signed in (17 Dec) |
 
-- MILP over LP: integer blankets, small problem (< 100 variables), HiGHS solves in milliseconds.
-- Container-image Lambda: SciPy + NumPy exceed the 250 MB zip limit.
-- Single DynamoDB table with optimistic locking and transactional delivery commits.
-- Port 8787 for the API locally (8000 was occupied on the development machine).
-- `time.time()` for the weather cache TTL: on macOS `time.monotonic()` pauses during sleep and kept a forecast "fresh" for hours (fixed, regression-tested).
+## Known limitations
+- Operational data in DEMO mode is simulated. LIVE mode has real shelter occupancy but no real blanket counts until teams record them.
+- Road distance is haversine × road factor, not a routing engine.
+- The priority weights and demand surge are stated assumptions, not calibrated values.
+- SMS and email delivery are not implemented. SNS publishing is emulated only.
+- No external penetration test or legal privacy review has been done.
+
+## Needs the team
+- Approval to push `stage-completion` (CI then runs on GitHub).
+- Recording the demo video ([docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)).
+- An AWS account, if a cloud deployment is wanted.

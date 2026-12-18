@@ -1,6 +1,6 @@
 """Closed-loop load test against a running WarmthGrid API. Measures, it does not assume.
 
-    WG_ENV_FILE= WG_AUTH_MODE=demo WG_WEATHER_OFFLINE=true .venv/bin/uvicorn app.main:app --port 8791 --workers 1
+    WG_ENV_FILE= WG_ENV=test WG_AUTH_MODE=demo WG_WEATHER_OFFLINE=true WG_AGENT_MODE=deterministic .venv/bin/uvicorn app.main:app --port 8791 --workers 1
     .venv/bin/python -m loadtest.run --base http://127.0.0.1:8791 --users 20 --seconds 60
 
 Each virtual user loops over a coordinator's mix: mostly reads (overview, assessments, map data, weather,

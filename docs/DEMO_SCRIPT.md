@@ -37,6 +37,11 @@ cd web && WG_API_URL=http://127.0.0.1:3005 WG_INTERNAL_API_KEY="$(cat ../infra/.
 | 2:35 | Dispatch | "Stock changes only when the receiving team confirms delivery, and every step is in the audit log." | Open Dispatch and confirm one delivery. |
 | 2:50 | Close | "Predict the need, position the resources, protect the vulnerable." | |
 
+## Optional extras (if there is time, or for judges' questions)
+
+- **Optimiser page, Run experiment:** the same inputs go through five strategies with sampled demand and stock. Say: "The robust pick has the lowest tail risk here, but it leaves 19 people short at today's estimate. We show both." All the figures are in `docs/OPTIMISATION_METHODOLOGY.md`.
+- **Data quality, AWS services:** S3, SNS and EventBridge calls, each labelled "Emulated by LocalStack". This is not a cloud deployment.
+
 ## If something goes wrong
 
 - **The model is slow or Ollama is down:** each step falls back to its labelled deterministic answer, and the page says so. Explain that on camera rather than cutting it.

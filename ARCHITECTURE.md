@@ -83,6 +83,7 @@ The engines never call the LLM, and the LLM never writes data. The optimiser run
 | `IDEM` | key | Idempotency record (request fingerprint, response) with TTL `expires` |
 | `WF` | workflow id | Agent run: plan, steps, robust analysis, verification, proposed plan id |
 | `WFEV#<workflow id>` | sequence | Agent event (append-only) |
+| `DEMAND` | timestamp#id | Low/base/high demand estimate per site and the headcount it was built from (scored later against new headcounts) |
 
 Every write to a location or plan is conditional on `version`. A delivery commits the plan line, the source stock and the destination stock in one `TransactWriteItems`, so either all of them change or none do.
 
@@ -143,6 +144,16 @@ Robustness:
 **Baselines:**
 - **Nearest-source:** sites in id order take from the nearest stock.
 - **Proportional:** supply split by need using largest remainders, filled from the nearest stock.
+
+**Experiments and uncertainty** (`engines/experiments.py`, analysis only, never dispatched):
+- The same inputs go to nearest, proportional, the MILP, the robust worst-case pick and a CVaR-MILP (Rockafellar–Uryasev scenario form, solved on 30 training samples).
+- All five are scored on 300 held-out samples of demand (city factor × site noise) and counted stock (up to 10% overstated). Reported measures: mean, VaR and CVaR of unmet people.
+- One-at-a-time sensitivity sweeps cover φ, λ, max route and supply.
+- An input digest plus the seed and library versions makes every result repeatable.
+
+**Demand evaluation** (`engines/demand_eval.py`): each later headcount is paired with the latest stored estimate before it. The output is MAE, bias and band coverage against a persistence baseline. Nothing is retrained automatically.
+
+Details and measured results: [docs/OPTIMISATION_METHODOLOGY.md](docs/OPTIMISATION_METHODOLOGY.md).
 
 ## Dispatch state machine
 

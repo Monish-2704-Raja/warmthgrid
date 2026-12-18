@@ -73,6 +73,8 @@ cd backend
 
 `backend/loadtest/run.py` runs a closed-loop coordinator mix against a **local** API only. It refuses other hosts. Results are in `docs/loadtest/` and `docs/TEST_REPORT.md`.
 
+Measured 18 Dec 2026 (`docs/loadtest/local-2026-12-18.json`): 20 users for 60 s against one local uvicorn process (in-memory storage, deterministic agent). 41,926 requests, 0 failures, 698 req/s; p50 24.8 ms, p95 66.2 ms, p99 120.5 ms, max 321 ms. The optimiser route (2,129 solves) had p95 72.3 ms. This is one laptop process, not a capacity figure for a deployment.
+
 ## 6. Incidents
 
 1. **Contain.** For suspected account abuse, disable the account (Settings, users) and revoke its sessions. For a wrong plan, cancel it before dispatch.

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from app.data.seed import build_seed
 from app.security import cedar_authz
 from app.domain.models import (
-    Assessment, AuditEvent, DeliveryConfirm, DispatchLine, DispatchPlan, DispatchStatus, Location, LocationKind,
+    Assessment, AuditEvent, DeliveryConfirm, DemandEstimate, DispatchLine, DispatchPlan, DispatchStatus, Location, LocationKind,
     Observation, ObservationCreate, OperationalSettings, OptimisationRun, Role, WeatherSnapshot,
 )
 from app.engines import allocation
@@ -339,9 +339,54 @@ class Platform:
             return run.id
 
         res = robust.analyse(assess_at, s, sc.id, persist)
+        self._record_estimates(assess_at(1.0), s, obs, res.recommended_run_id, not sc.real_data)
         self.audit(p, "optimisation.robust", "run", res.recommended_run_id or "-", recommended=res.recommended,
                    best_overall=res.best_overall, approved_unverified=approved_unverified,
                    levels={a.level: a.multiplier for a in res.assumptions})
+        return res
+
+    def _record_estimates(self, sites, s: OperationalSettings, obs: dict, run_id: str | None, simulated: bool):
+        """Keep each site's low/base/high estimate so it can be scored against the next headcount."""
+        now = _now()
+        items = []
+        for a in sites:
+            if a.expected_people is None or a.kind.value == "depot":
+                continue
+            o = obs.get(a.location_id)
+            items.append(DemandEstimate(
+                id=_id("DEM"), run_id=run_id, location_id=a.location_id, estimated_at=now,
+                basis_observation_id=o.id if o else None, basis_observed_at=o.observed_at if o else None,
+                low=round(a.expected_people * s.demand_low), base=a.expected_people,
+                high=round(a.expected_people * s.demand_high), simulated=simulated))
+        if items:
+            self.repo.add_demand_estimates(items)
+
+    def demand_evaluation(self, max_lag_hours: float = 48.0):
+        """Score stored estimates against headcounts reported after them (current mode only)."""
+        from app.engines import demand_eval
+
+        real = self.scenario().real_data
+        est = [e for e in self.repo.list_demand_estimates() if e.simulated != real]
+        obs = [o for o in self.repo.list_observations() if o.simulated != real]
+        return demand_eval.evaluate(est, obs, max_lag_hours)
+
+    def experiment(self, p: Principal, seed: int = 20261218, test_samples: int = 300):
+        """Compare nearest, proportional, MILP, robust pick and CVaR-MILP on identical sampled inputs."""
+        from app.engines import experiments
+
+        p.require(Role.COORDINATOR, action="run_optimisation")
+        s = self.repo.get_settings()
+        w, sc, locs, obs, now = self.weather_now(), self.scenario(), self.locations(), \
+            self.latest_observations(), _now()
+
+        def assess_at(m: float):
+            return assess(locs, obs, w, sc.model_copy(update={"headcount_multiplier": sc.headcount_multiplier * m}),
+                          s, now)
+
+        res = experiments.run_experiment(assess_at, s, sc.id, seed=seed, test_samples=test_samples)
+        res.update(id=_id("EXP"), created_at=_now(), created_by=p.user_id, simulated=not sc.real_data)
+        self.audit(p, "optimisation.experiment", "experiment", res["id"], inputs_digest=res["inputs_digest"],
+                   lowest_tail_risk=res["lowest_tail_risk"])
         return res
 
     def plans(self):

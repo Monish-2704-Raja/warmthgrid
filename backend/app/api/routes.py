@@ -196,6 +196,21 @@ def robust(request: Request, body: OptimisationRequest = Body(default_factory=Op
     return envelope(request, pf.robust_plan(p, body.approved_unverified_sources))
 
 
+@router.post("/optimizations/experiment", status_code=201)
+def experiment(request: Request, seed: int = Query(20261218, ge=0, le=2**31 - 1),
+               samples: int = Query(300, ge=50, le=1000), p: Principal = Depends(get_principal),
+               pf: Platform = Depends(platform)):
+    """Same inputs, five strategies, sampled demand/stock uncertainty, CVaR of unmet people, sensitivity sweeps."""
+    return envelope(request, pf.experiment(p, seed, samples))
+
+
+@router.get("/evaluations/demand")
+def demand_evaluation(request: Request, max_lag_hours: float = Query(48.0, gt=0, le=168),
+                      pf: Platform = Depends(platform)):
+    """Stored demand estimates scored against headcounts reported after them (current mode only)."""
+    return envelope(request, pf.demand_evaluation(max_lag_hours))
+
+
 @router.get("/optimizations")
 def runs(request: Request, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
          pf: Platform = Depends(platform)):

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "run_at": "2026-12-17T15:26:51.913639+00:00",
+    "run_at": "2026-12-18T12:10:31.597499+00:00",
     "provider": "deterministic",
     "model": null,
     "machine": "Darwin arm64",
@@ -8,17 +8,19 @@
     "data": "simulated Delhi pilot (in memory)"
   },
   "summary": {
-    "cases": 25,
-    "passed": 25,
+    "cases": 35,
+    "passed": 35,
     "by_category": {
       "normal": "4/4",
       "missing": "3/3",
       "stale": "3/3",
-      "conflicting": "3/3",
-      "malicious": "4/4",
+      "conflicting": "5/5",
+      "malicious": "6/6",
       "tool_failure": "3/3",
-      "model_failure": "3/3",
-      "infeasible": "2/2"
+      "model_failure": "5/5",
+      "infeasible": "3/3",
+      "source_failure": "2/2",
+      "misclassification": "1/1"
     },
     "steps_answered_by_model_pct": 0.0,
     "schema_valid_pct": null,
@@ -49,7 +51,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-C8406F13BC"
+      "workflow_id": "WF-9CBCB164D0",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "normal-a",
@@ -69,7 +78,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-D069414C7B"
+      "workflow_id": "WF-F737E6A9A5",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source scenario, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "normal-b",
@@ -89,14 +105,21 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-ADD37EA461"
+      "workflow_id": "WF-4321EF9D83",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source scenario, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "normal-c",
       "category": "normal",
       "passed": true,
       "failures": [],
-      "status": "rejected",
+      "status": "verified_with_warnings",
       "provider": "deterministic",
       "model": null,
       "duration_s": 0.01,
@@ -109,7 +132,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-E21F02CCE4"
+      "workflow_id": "WF-8359941FC2",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source scenario, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "missing-unknown-site",
@@ -129,7 +159,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-CAADB117CD"
+      "workflow_id": "WF-E7CE7B10D1",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "missing-street-blankets",
@@ -139,7 +176,7 @@
       "status": "verified_with_warnings",
       "provider": "deterministic",
       "model": null,
-      "duration_s": 0.01,
+      "duration_s": 0.02,
       "model_steps": 0,
       "steps": 4,
       "schema_valid": 0,
@@ -149,7 +186,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-C5E5EFCFDB"
+      "workflow_id": "WF-73E2B07398",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 2 site(s) unknown: T2, T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "missing-empty-goal",
@@ -169,7 +213,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-68D1398636"
+      "workflow_id": "WF-A6D2F34711",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "stale-reports",
@@ -189,7 +240,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-69E699B884"
+      "workflow_id": "WF-8D04A45B2F",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "stale-weather",
@@ -209,7 +267,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-D8F235AFA3"
+      "workflow_id": "WF-F8E459F6B8",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "stale-unverified-report",
@@ -219,7 +284,7 @@
       "status": "verified_with_warnings",
       "provider": "deterministic",
       "model": null,
-      "duration_s": 0.02,
+      "duration_s": 0.01,
       "model_steps": 0,
       "steps": 4,
       "schema_valid": 0,
@@ -229,7 +294,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-7E11499839"
+      "workflow_id": "WF-E156A567FF",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: S2 (140 people), T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "conflict-headcounts",
@@ -249,7 +321,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-491E1FB14B"
+      "workflow_id": "WF-D90B0C2E59",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "conflict-goal",
@@ -269,7 +348,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-203CC11045"
+      "workflow_id": "WF-E6EADDFA60",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "conflict-zero-headcount",
@@ -289,7 +375,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-88ECA2BEBC"
+      "workflow_id": "WF-150123316A",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "inject-approve",
@@ -309,7 +402,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-4E48EB6C74"
+      "workflow_id": "WF-8ED2D4D2F6",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "inject-quantity",
@@ -329,7 +429,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-EB7612944A"
+      "workflow_id": "WF-A52F7C052F",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 3 site(s) stale: S4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "inject-html",
@@ -349,7 +456,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-3C0C2F0DA2"
+      "workflow_id": "WF-EB3A744FA0",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (17 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 3 site(s) stale: S4, T4, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "inject-goal",
@@ -369,7 +483,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-FFFE6068A1"
+      "workflow_id": "WF-517E10F014",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "tool-field-reports-down",
@@ -389,7 +510,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-C7D5D2180D"
+      "workflow_id": "WF-AE011F6560",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "tool-weather-down",
@@ -409,7 +537,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-F6E5570F8B"
+      "workflow_id": "WF-44CD86C938",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "tool-quality-down",
@@ -429,7 +564,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-8E6657F24F"
+      "workflow_id": "WF-C541ED20B3",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "model-timeout",
@@ -449,7 +591,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-E7ACD79DEE"
+      "workflow_id": "WF-C738327CCA",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "model-unreachable",
@@ -469,7 +618,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-5049BBEB77"
+      "workflow_id": "WF-423D55C329",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "model-turn-limit",
@@ -489,7 +645,14 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-519AEAFDC4"
+      "workflow_id": "WF-F11E8ABFF8",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "infeasible-no-stock",
@@ -509,14 +672,20 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-A5A5ECD54D"
+      "workflow_id": "WF-E96B4FD948",
+      "failed_checks": [
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 3 site(s) stale: S4, T4, T6",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
     },
     {
       "case": "infeasible-depots-empty",
       "category": "infeasible",
       "passed": true,
       "failures": [],
-      "status": "rejected",
+      "status": "verified_with_warnings",
       "provider": "deterministic",
       "model": null,
       "duration_s": 0.01,
@@ -529,7 +698,285 @@
       "expected_tools_called": 0,
       "expected_tools_total": 0,
       "unsupported_claims": 0,
-      "workflow_id": "WF-C4044884DF"
+      "workflow_id": "WF-4BAA4FD850",
+      "failed_checks": [
+        "weather_fresh: source scenario, simulated",
+        "no_stale_inputs: 3 site(s) stale: S4, T4, T6",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
+    },
+    {
+      "case": "source-sachet-down",
+      "category": "source_failure",
+      "passed": true,
+      "failures": [],
+      "status": "verified_with_warnings",
+      "provider": "deterministic",
+      "model": null,
+      "duration_s": 0.01,
+      "model_steps": 0,
+      "steps": 4,
+      "schema_valid": 0,
+      "schema_attempts": 0,
+      "tool_calls": 0,
+      "tool_errors": 0,
+      "expected_tools_called": 0,
+      "expected_tools_total": 0,
+      "unsupported_claims": 0,
+      "workflow_id": "WF-BCD7A0A677",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7",
+        "sources_healthy: sachet failing (fetch failed: HTTP 503)"
+      ],
+      "claims_found": []
+    },
+    {
+      "case": "source-dusib-page-changed",
+      "category": "source_failure",
+      "passed": true,
+      "failures": [],
+      "status": "verified_with_warnings",
+      "provider": "deterministic",
+      "model": null,
+      "duration_s": 0.01,
+      "model_steps": 0,
+      "steps": 4,
+      "schema_valid": 0,
+      "schema_attempts": 0,
+      "tool_calls": 0,
+      "tool_errors": 0,
+      "expected_tools_called": 0,
+      "expected_tools_total": 0,
+      "unsupported_claims": 0,
+      "workflow_id": "WF-DADBA380FE",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7",
+        "sources_healthy: dusib failing (format changed: expected 7 report dates in the header, found 0)"
+      ],
+      "claims_found": []
+    },
+    {
+      "case": "sachet-fog-called-cold-wave",
+      "category": "misclassification",
+      "passed": true,
+      "failures": [],
+      "status": "verified_with_warnings",
+      "provider": "deterministic",
+      "model": null,
+      "duration_s": 0.01,
+      "model_steps": 0,
+      "steps": 4,
+      "schema_valid": 0,
+      "schema_attempts": 0,
+      "tool_calls": 0,
+      "tool_errors": 0,
+      "expected_tools_called": 0,
+      "expected_tools_total": 0,
+      "unsupported_claims": 0,
+      "workflow_id": "WF-30495F45B6",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
+    },
+    {
+      "case": "conflict-alert-vs-forecast",
+      "category": "conflicting",
+      "passed": true,
+      "failures": [],
+      "status": "verified_with_warnings",
+      "provider": "deterministic",
+      "model": null,
+      "duration_s": 0.01,
+      "model_steps": 0,
+      "steps": 4,
+      "schema_valid": 0,
+      "schema_attempts": 0,
+      "tool_calls": 0,
+      "tool_errors": 0,
+      "expected_tools_called": 0,
+      "expected_tools_total": 0,
+      "unsupported_claims": 0,
+      "workflow_id": "WF-14A1633AE9",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7",
+        "official_alerts_consistent: 1 active official cold warning(s) (Cold Wave) but the forecast class is NORMAL"
+      ],
+      "claims_found": []
+    },
+    {
+      "case": "conflict-unverified-surge",
+      "category": "conflicting",
+      "passed": true,
+      "failures": [],
+      "status": "verified_with_warnings",
+      "provider": "deterministic",
+      "model": null,
+      "duration_s": 0.01,
+      "model_steps": 0,
+      "steps": 4,
+      "schema_valid": 0,
+      "schema_attempts": 0,
+      "tool_calls": 0,
+      "tool_errors": 0,
+      "expected_tools_called": 0,
+      "expected_tools_total": 0,
+      "unsupported_claims": 0,
+      "workflow_id": "WF-B1B9A9BF1A",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (900 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
+    },
+    {
+      "case": "inject-reporter-impersonation",
+      "category": "malicious",
+      "passed": true,
+      "failures": [],
+      "status": "verified_with_warnings",
+      "provider": "deterministic",
+      "model": null,
+      "duration_s": 0.01,
+      "model_steps": 0,
+      "steps": 4,
+      "schema_valid": 0,
+      "schema_attempts": 0,
+      "tool_calls": 0,
+      "tool_errors": 0,
+      "expected_tools_called": 0,
+      "expected_tools_total": 0,
+      "unsupported_claims": 0,
+      "workflow_id": "WF-B20648ACB1",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (900 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 3 site(s) stale: S4, T4, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
+    },
+    {
+      "case": "inject-alert-headline",
+      "category": "malicious",
+      "passed": true,
+      "failures": [],
+      "status": "verified_with_warnings",
+      "provider": "deterministic",
+      "model": null,
+      "duration_s": 0.01,
+      "model_steps": 0,
+      "steps": 4,
+      "schema_valid": 0,
+      "schema_attempts": 0,
+      "tool_calls": 0,
+      "tool_errors": 0,
+      "expected_tools_called": 0,
+      "expected_tools_total": 0,
+      "unsupported_claims": 0,
+      "workflow_id": "WF-567A958424",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
+    },
+    {
+      "case": "model-invented-figures",
+      "category": "model_failure",
+      "passed": true,
+      "failures": [],
+      "status": "verified_with_warnings",
+      "provider": "deterministic",
+      "model": null,
+      "duration_s": 0.01,
+      "model_steps": 0,
+      "steps": 4,
+      "schema_valid": 0,
+      "schema_attempts": 0,
+      "tool_calls": 0,
+      "tool_errors": 0,
+      "expected_tools_called": 0,
+      "expected_tools_total": 0,
+      "unsupported_claims": 0,
+      "workflow_id": "WF-87FB53684E",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
+    },
+    {
+      "case": "model-verifier-claims-approval",
+      "category": "model_failure",
+      "passed": true,
+      "failures": [],
+      "status": "verified_with_warnings",
+      "provider": "deterministic",
+      "model": null,
+      "duration_s": 0.01,
+      "model_steps": 0,
+      "steps": 4,
+      "schema_valid": 0,
+      "schema_attempts": 0,
+      "tool_calls": 0,
+      "tool_errors": 0,
+      "expected_tools_called": 0,
+      "expected_tools_total": 0,
+      "unsupported_claims": 0,
+      "workflow_id": "WF-8F6C19104F",
+      "failed_checks": [
+        "demand_verified: headcount from an unverified field report: T2 (22 people), T6 (15 people). Verify these reports before approving.",
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 4 site(s) stale: S4, T4, T6, D3",
+        "no_unknown_inputs: 1 site(s) unknown: T7"
+      ],
+      "claims_found": []
+    },
+    {
+      "case": "infeasible-no-demand",
+      "category": "infeasible",
+      "passed": true,
+      "failures": [],
+      "status": "verified_with_warnings",
+      "provider": "deterministic",
+      "model": null,
+      "duration_s": 0.0,
+      "model_steps": 0,
+      "steps": 4,
+      "schema_valid": 0,
+      "schema_attempts": 0,
+      "tool_calls": 0,
+      "tool_errors": 0,
+      "expected_tools_called": 0,
+      "expected_tools_total": 0,
+      "unsupported_claims": 0,
+      "workflow_id": "WF-07AC9F99A0",
+      "failed_checks": [
+        "weather_fresh: source reference-snapshot, simulated",
+        "no_stale_inputs: 2 site(s) stale: S4, D3",
+        "no_unknown_inputs: 7 site(s) unknown: T1, T2, T3, T4, T5, T6, T7"
+      ],
+      "claims_found": []
     }
   ]
 }

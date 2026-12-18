@@ -6,6 +6,7 @@ import { CheckCircle2, Cpu, Send, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { OpsMap } from "@/components/map/OpsMap";
+import { DemandEvaluationPanel, ExperimentPanel } from "@/components/experiments";
 import { ExplainPanel } from "@/components/ops";
 import { Badge, Button, EmptyState, ErrorState, InlineError, Loading, PageHeader, Panel, Stat } from "@/components/ui/primitives";
 import { api, useMutation, useResource, useRole } from "@/lib/api";
@@ -162,6 +163,10 @@ export default function OptimiserPage() {
           <DataNote live="Only placed sites with counted stock can be optimised. Nothing moves until a coordinator approves the plan.">Allocations are computed from the simulated pilot dataset. Nothing moves until a coordinator approves the plan.</DataNote>
         </div>
       )}
+      <div className="mt-4 grid items-start gap-4 xl:grid-cols-3">
+        <div className="xl:col-span-2"><ExperimentPanel canRun={canRun} /></div>
+        <DemandEvaluationPanel />
+      </div>
     </>
   );
 }

@@ -20,7 +20,7 @@ from typing import Any
 
 from app.domain.agent_models import AgentEvent, Workflow
 from app.domain.models import (
-    AuditEvent, DispatchPlan, Location, Observation, OperationalSettings, OptimisationRun,
+    AuditEvent, DemandEstimate, DispatchPlan, Location, Observation, OperationalSettings, OptimisationRun,
 )
 
 
@@ -108,6 +108,12 @@ class Repository(ABC):
     @abstractmethod
     def put_source_state(self, state: SourceState) -> None: ...
 
+    # demand estimates: what the engine expected per site, scored later against new headcounts
+    @abstractmethod
+    def add_demand_estimates(self, items: list[DemandEstimate]) -> None: ...
+    @abstractmethod
+    def list_demand_estimates(self, limit: int = 5000) -> list[DemandEstimate]: ...
+
     @abstractmethod
     def reset(self, locations: list[Location], observations: list[Observation]) -> None: ...
 
@@ -129,6 +135,7 @@ class MemoryRepository(Repository):
         self.agent_events: dict[str, list[AgentEvent]] = {}
         self.source_refreshes: dict[str, list[SourceRefresh]] = {}
         self.source_states: dict[str, SourceState] = {}
+        self.demand_estimates: list[DemandEstimate] = []
         if state_file and os.path.exists(state_file):
             self._load()
 
@@ -148,6 +155,7 @@ class MemoryRepository(Repository):
             "agent_events": {k: [e.model_dump(mode="json") for e in v] for k, v in self.agent_events.items()},
             "source_refreshes": {k: [r.model_dump(mode="json") for r in v] for k, v in self.source_refreshes.items()},
             "source_states": {k: v.model_dump(mode="json") for k, v in self.source_states.items()},
+            "demand_estimates": [x.model_dump(mode="json") for x in self.demand_estimates],
         }
         tmp = self._file + ".tmp"
         with open(tmp, "w") as f:
@@ -168,6 +176,7 @@ class MemoryRepository(Repository):
         self.agent_events = {k: [AgentEvent(**e) for e in v] for k, v in doc.get("agent_events", {}).items()}
         self.source_refreshes = {k: [SourceRefresh(**r) for r in v] for k, v in doc.get("source_refreshes", {}).items()}
         self.source_states = {k: SourceState(**v) for k, v in doc.get("source_states", {}).items()}
+        self.demand_estimates = [DemandEstimate(**x) for x in doc.get("demand_estimates", [])]
 
     def is_empty(self) -> bool:
         return not self.locations
@@ -365,6 +374,16 @@ class MemoryRepository(Repository):
             self.source_states[state.source_id] = state.model_copy(deep=True)
             self._save()
 
+    def add_demand_estimates(self, items):
+        with self._lock:
+            self.demand_estimates.extend(x.model_copy() for x in items)
+            del self.demand_estimates[:-5000]
+            self._save()
+
+    def list_demand_estimates(self, limit=5000):
+        with self._lock:
+            return sorted(self.demand_estimates, key=lambda e: e.estimated_at)[-limit:]
+
     def reset(self, locations, observations):
         with self._lock:
             self.locations = {x.id: x for x in locations}
@@ -372,6 +391,7 @@ class MemoryRepository(Repository):
             self.settings = OperationalSettings()
             self.scenario = "LIVE"
             self.runs, self.plans, self.idem = {}, {}, {}
+            self.demand_estimates = []  # tied to the observations being replaced
             # audit history is append-only and survives a data reset
             self._save()
 
@@ -583,6 +603,13 @@ class DynamoRepository(Repository):
     def list_source_refreshes(self, source_id, limit=50):
         return [SourceRefresh(**d) for d in self._query(f"SRC#{source_id}", forward=False, limit=limit)[:limit]]
 
+    def add_demand_estimates(self, items):
+        for e in items:
+            self._put("DEMAND", f"{e.estimated_at.isoformat()}#{e.id}", e.model_dump(mode="json"), must_not_exist=True)
+
+    def list_demand_estimates(self, limit=5000):
+        return [DemandEstimate(**d) for d in self._query("DEMAND", forward=False, limit=limit)[:limit]][::-1]
+
     def get_source_state(self, source_id):
         d = self._get("SRCSTATE", source_id)
         return SourceState(**d) if d else None
@@ -591,7 +618,7 @@ class DynamoRepository(Repository):
         self._put("SRCSTATE", state.source_id, state.model_dump(mode="json"))
 
     def reset(self, locations, observations):
-        for pk in ("LOC", "OBS", "RUN", "PLAN", "IDEM", "CFG"):
+        for pk in ("LOC", "OBS", "RUN", "PLAN", "IDEM", "CFG", "DEMAND"):
             r = self.ddb.query(TableName=self.table, KeyConditionExpression="PK = :p",
                                ExpressionAttributeValues={":p": {"S": pk}}, ProjectionExpression="PK, SK")
             for it in r["Items"]:
