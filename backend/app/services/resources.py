@@ -148,6 +148,22 @@ class ResourceService:
                     inb[(ln.destination_id, ln.resource_id)] += ln.quantity
         return inb
 
+    def _free_storage(self) -> dict[str, float]:
+        """Free storage (load units) at each site whose storage capacity was entered: capacity minus everything on
+        hand, confirmed incoming and in transit to it, across all resources. Sites without a capacity are absent."""
+        caps = {x.id: x.storage_capacity_units for x in self.repo.list_locations() if x.storage_capacity_units}
+        if not caps:
+            return {}
+        used: dict[str, float] = defaultdict(float)
+        for r in self.stock():
+            if r.location_id in caps:
+                used[r.location_id] += engine.CATALOGUE_BY_ID[r.resource_id].load_units * (
+                    r.on_hand + r.incoming_confirmed)
+        for (loc, rid), q in self._inbound().items():
+            if loc in caps:
+                used[loc] += engine.CATALOGUE_BY_ID[rid].load_units * q
+        return {loc: max(0.0, cap - used[loc]) for loc, cap in caps.items()}
+
     def _planning_stock(self) -> list[StockRecord]:
         """Ledger stock with legacy blanket reservations added, so neither pipeline can promise the same blanket."""
         legacy = self._legacy_blanket_reserved()
@@ -333,7 +349,7 @@ class ResourceService:
                                    resources, mult)
         coords = {x.location_id: (x.lat, x.lon) for x in a}
         sev = {x.location_id: x.severity_weight for x in a}
-        r = multi_allocation.run_all(reqs, coords, sev, s, resources)
+        r = multi_allocation.run_all(reqs, coords, sev, s, resources, self._free_storage())
         run = MultiOptimisationRun(id=_id("MRUN"), created_at=now, created_by=p.user_id, scenario_id=sc.id,
                                    planning_date=now.date().isoformat(), resources=resources,
                                    demand_level=body.demand_level, simulated=not sc.real_data, **r)

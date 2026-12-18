@@ -34,6 +34,13 @@ test("requirements, inventory and multi-resource dispatch with a short delivery"
   await page.getByLabel("Site").selectOption("D1");
   await expect(rows).toHaveCount(1);
   await expect(page.getByText("Movement history")).toBeVisible();
+  // Optional storage capacity: not entered means not constrained; a coordinator can enter and clear it
+  await expect(page.getByText("Not entered: the optimiser does not limit")).toBeVisible();
+  await page.getByLabel("Verified storage (load units)").fill("5000");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText(/^5,000 load units/)).toBeVisible();
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(page.getByText("Not entered: the optimiser does not limit")).toBeVisible();
 
   // Multi-resource optimiser with baselines on identical inputs
   await page.goto("/optimiser");

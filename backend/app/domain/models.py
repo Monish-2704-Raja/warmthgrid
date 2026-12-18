@@ -46,6 +46,8 @@ class Location(BaseModel):
     lat: float | None = None  # None = position not yet known (real sites until a coordinator places them)
     lon: float | None = None
     capacity: int | None = None  # shelters only
+    # Storage space for relief items, in load units (1.0 = one folded blanket). None = not known, so not constrained.
+    storage_capacity_units: float | None = Field(default=None, gt=0, le=1_000_000)
     baseline_headcount: int | None = None  # documented prior estimate, used when no observation exists
     stock: int = 0  # blankets physically at this location
     stock_verified: bool = False

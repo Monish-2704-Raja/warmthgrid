@@ -228,6 +228,7 @@ export interface Explanation {
 
 export interface Location {
   id: string; name: string; kind: Kind; area: string; lat: number | null; lon: number | null; capacity: number | null;
+  storage_capacity_units?: number | null;
   stock: number; stock_verified: boolean; stock_counted_at: string | null; operational: boolean; version: number;
 }
 

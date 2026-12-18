@@ -1,0 +1,75 @@
+{
+ "machine": "arm64 Darwin Python 3.12.14",
+ "optimiser": {
+  "LIVE": {
+   "solver_median_ms": 58.0,
+   "request_median_ms": 67.5,
+   "status": "optimal",
+   "lines": 113
+  },
+  "A": {
+   "solver_median_ms": 57.4,
+   "request_median_ms": 67.0,
+   "status": "optimal",
+   "lines": 113
+  },
+  "B": {
+   "solver_median_ms": 152.2,
+   "request_median_ms": 161.6,
+   "status": "optimal",
+   "lines": 116
+  },
+  "C": {
+   "solver_median_ms": 70.8,
+   "request_median_ms": 79.1,
+   "status": "optimal",
+   "lines": 87
+  },
+  "D": {
+   "solver_median_ms": 163.8,
+   "request_median_ms": 173.3,
+   "status": "optimal",
+   "lines": 115
+  },
+  "E": {
+   "solver_median_ms": 87.9,
+   "request_median_ms": 99.5,
+   "status": "optimal",
+   "lines": 114
+  },
+  "F": {
+   "solver_median_ms": 177.2,
+   "request_median_ms": 187.7,
+   "status": "optimal",
+   "lines": 114
+  }
+ },
+ "endpoints": {
+  "/v1/resources": {
+   "median_ms": 1.4,
+   "p95_ms": 1.6
+  },
+  "/v1/resource-requirements": {
+   "median_ms": 7.3,
+   "p95_ms": 7.8
+  },
+  "/v1/resource-overview": {
+   "median_ms": 3.3,
+   "p95_ms": 3.4
+  },
+  "/v1/inventory": {
+   "median_ms": 3.2,
+   "p95_ms": 3.3
+  },
+  "/v1/inventory/movements": {
+   "median_ms": 1.5,
+   "p95_ms": 1.6
+  },
+  "/v1/overview": {
+   "median_ms": 1.8,
+   "p95_ms": 2.3
+  }
+ },
+ "measured_at": "2026-12-18 20:54 IST",
+ "method": "In-process FastAPI TestClient, memory storage, offline weather, demo auth; optimiser 5 runs per scenario (all eight resources), endpoints 20 requests each with scenario B active. Excludes network, browser and Lambda cold start."
+}

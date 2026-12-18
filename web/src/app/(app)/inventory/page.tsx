@@ -2,10 +2,41 @@
 
 import { useMemo, useState } from "react";
 import { MovementList, ResourcePicker, ScrollRegion, resName } from "@/components/resources";
-import { Badge, EmptyState, ErrorState, Loading, PageHeader, Panel, ProvTag, SimulatedNote, cx } from "@/components/ui/primitives";
-import { useResource } from "@/lib/api";
+import { Badge, Button, EmptyState, ErrorState, InlineError, Loading, PageHeader, Panel, ProvTag, SimulatedNote, cx } from "@/components/ui/primitives";
+import { api, useMutation, useResource, useRole } from "@/lib/api";
 import { fmt, hoursLabel } from "@/lib/format";
-import type { InventoryRow } from "@/lib/types";
+import type { InventoryRow, Location } from "@/lib/types";
+
+/** Optional storage space at a site, in load units. Only an entered value constrains the optimiser. */
+function StorageCapacity({ locId }: { locId: string }) {
+  const { data } = useResource<Location[]>("/v1/locations");
+  const role = useRole();
+  const canEdit = role === "coordinator" || role === "admin";
+  const loc = data?.find((x) => x.id === locId);
+  const [draft, setDraft] = useState("");
+  const m = useMutation((v: number | null) => api(`/v1/locations/${locId}/storage-capacity`,
+    { method: "PUT", body: { storage_capacity_units: v }, ifMatch: loc?.version }));
+  if (!loc) return null;
+  if (loc.kind === "street") return <p className="text-xs text-fg-muted">Street sites hold no stock, so they have no storage limit.</p>;
+  const cur = loc.storage_capacity_units ?? null;
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="text-fg-muted">{cur == null ? "Not entered: the optimiser does not limit what this site can receive."
+        : `${fmt(cur)} load units (1 = one folded blanket). The optimiser never sends more than the free space left after stock on hand, confirmed incoming and in transit.`}</p>
+      {canEdit && (
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); const v = Number(draft); if (v > 0) m.run(v).then(() => setDraft("")); }}>
+          <label htmlFor="storage-cap" className="text-xs text-fg-muted">Verified storage (load units)
+            <input id="storage-cap" type="number" min={1} step="any" value={draft} onChange={(e) => setDraft(e.target.value)}
+              className="num mt-1 block h-8 w-36 rounded-md border border-line-strong bg-ink px-2 text-sm text-fg" />
+          </label>
+          <Button size="sm" type="submit" pending={m.pending} disabled={!(Number(draft) > 0)}>Save</Button>
+          {cur != null && <Button size="sm" type="button" variant="ghost" pending={m.pending} onClick={() => m.run(null)}>Clear</Button>}
+        </form>
+      )}
+      <InlineError error={m.error} />
+    </div>
+  );
+}
 
 export default function InventoryPage() {
   const [res, setRes] = useState("");
@@ -71,6 +102,9 @@ export default function InventoryPage() {
           <Panel title="Movement history" description={loc ? `Ledger events at ${loc}` : "Every reservation, dispatch, receipt, return, loss, issue and count. Events are never edited."}>
             <MovementList query={q} />
           </Panel>
+          {loc && <Panel title="Storage capacity" description="PLANNING ASSUMPTION — NOT AN OFFICIAL STANDARD. Enter only a measured figure.">
+            <StorageCapacity locId={loc} />
+          </Panel>}
         </div>
       )}
     </>

@@ -161,6 +161,7 @@ Robustness:
 | Destination shortage | Σ_i x[i,j,r] ≤ d[j,r] |
 | Vehicle per route | Σ_r ℓ_r·x[i,j,r] ≤ V (`vehicle_capacity_units` = 400) |
 | Source dispatch per cycle | Σ_{j,r} ℓ_r·x[i,j,r] ≤ C (`source_dispatch_capacity_units` = 1200) |
+| Destination storage (optional) | Σ_{i,r} ℓ_r·x[i,j,r] ≤ K_j, only for a site whose `storage_capacity_units` a coordinator entered (`PUT /v1/locations/{id}/storage-capacity`, Cedar action `set_storage_capacity`). K_j = capacity − load of stock on hand, confirmed incoming and in transit to it. Both baselines and the post-solve check apply the same limit; a site without an entered value is unconstrained. Not set in the pilot data |
 | Fairness floor | Σ_i x[i,j,r] ≥ ⌊φ·d[j,r]·min(1, S_r/D_r)⌋ for reachable j |
 
 ℓ_r is a load factor in **blanket-equivalents** (blanket 1.0, mat 1.5, jacket 0.8, thermal 0.4, shawl 0.3, cap 0.08, socks and gloves 0.05 per pair): a planning assumption about bulk, so that a load of socks is not counted like a load of blankets.

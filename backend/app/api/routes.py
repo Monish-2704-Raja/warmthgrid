@@ -87,6 +87,17 @@ def set_position(request: Request, body: Position, loc_id: str = Path(pattern=ID
     return envelope(request, pf.set_position(p, loc_id, body.lat, body.lon, _version(if_match)))
 
 
+class StorageCapacity(BaseModel):
+    storage_capacity_units: float | None = Field(default=None, gt=0, le=1_000_000)  # None clears it
+
+
+@router.put("/locations/{loc_id}/storage-capacity")
+def set_storage_capacity(request: Request, body: StorageCapacity, loc_id: str = Path(pattern=ID),
+                         if_match: str | None = Header(default=None), p: Principal = Depends(get_principal),
+                         pf: Platform = Depends(platform)):
+    return envelope(request, pf.set_storage_capacity(p, loc_id, body.storage_capacity_units, _version(if_match)))
+
+
 class StockCount(BaseModel):
     stock: int = Field(ge=0, le=100000)
 

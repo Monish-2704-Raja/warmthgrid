@@ -9,6 +9,7 @@ Hard constraints
     Σ_i x[i,j,r] ≤ d[j,r]                          destination net shortage of r
     Σ_r ℓ_r · x[i,j,r] ≤ V                         one vehicle trip per route, in load units (ℓ_r blanket-equivalents)
     Σ_{j,r} ℓ_r · x[i,j,r] ≤ C                     dispatch capacity per source per planning cycle (load units)
+    Σ_{i,r} ℓ_r · x[i,j,r] ≤ K_j                   free storage at destination j, only where its capacity was entered
     Σ_i x[i,j,r] ≥ f[j,r] = ⌊φ·d[j,r]·min(1, S_r/D_r)⌋   fairness floor (reachable destinations only)
 Stages (each fixes the previous optimum)
     1. maximise Σ w[j,r]·x  — w = site severity weight (1–5) × 2 for a CRITICAL shortage of r
@@ -23,7 +24,7 @@ import hashlib
 import json
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, milp
@@ -59,10 +60,12 @@ class MProblem:
     excluded_sources: list[dict]
     excluded_destinations: list[dict]
     unreachable: list[dict]
+    dest_free: dict[str, float] = field(default_factory=dict)  # free storage (load units); absent = unconstrained
 
 
 def build(reqs: list[ResourceRequirement], coords: dict[str, tuple[float | None, float | None]],
-          severity_weight: dict[str, float], s: OperationalSettings, resources: list[str]) -> MProblem:
+          severity_weight: dict[str, float], s: OperationalSettings, resources: list[str],
+          dest_free: dict[str, float] | None = None) -> MProblem:
     supply, demand, weight, state, names = {}, {}, {}, {}, {}
     ex_s, ex_d = [], []
     for q in reqs:
@@ -105,7 +108,8 @@ def build(reqs: list[ResourceRequirement], coords: dict[str, tuple[float | None,
         if reach == 0:
             unreachable.append({"id": j, "resource": r, "reason": "no eligible source of this resource within range"})
     return MProblem(vars_, supply, demand, weight, state, names, {k: v for k, v in coords.items() if v[0] is not None},
-                    resources, ex_s, ex_d, unreachable)
+                    resources, ex_s, ex_d, unreachable,
+                    {j: max(0.0, f) for j, f in (dest_free or {}).items() if j in {k[0] for k in demand}})
 
 
 def floors(p: MProblem, phi: float) -> dict[tuple[str, str], int]:
@@ -127,12 +131,14 @@ def floors(p: MProblem, phi: float) -> dict[tuple[str, str], int]:
 def _base_constraints(p: MProblem, s: OperationalSettings, floor_vals: dict, scale: float | None = None):
     n = len(p.vars)
     rows: list[tuple[np.ndarray | lil_matrix, np.ndarray, np.ndarray]] = []
-    groups: dict[str, dict] = {"sup": {}, "dem": {}, "route": {}, "src": {}}
+    groups: dict[str, dict] = {"sup": {}, "dem": {}, "route": {}, "src": {}, "dst": {}}
     for k, v in enumerate(p.vars):
         groups["sup"].setdefault((v.i, v.r), []).append(k)
         groups["dem"].setdefault((v.j, v.r), []).append(k)
         groups["route"].setdefault((v.i, v.j), []).append(k)
         groups["src"].setdefault(v.i, []).append(k)
+        if v.j in p.dest_free:
+            groups["dst"].setdefault(v.j, []).append(k)
     cons = []
 
     def add(group: dict, coef, lo_fn, hi_fn):
@@ -155,6 +161,7 @@ def _base_constraints(p: MProblem, s: OperationalSettings, floor_vals: dict, sca
             lambda key: p.demand[key])
     add(groups["route"], lambda k: p.vars[k].load, lambda key: -np.inf, lambda key: s.vehicle_capacity_units)
     add(groups["src"], lambda k: p.vars[k].load, lambda key: -np.inf, lambda key: s.source_dispatch_capacity_units)
+    add(groups["dst"], lambda k: p.vars[k].load, lambda key: -np.inf, lambda key: p.dest_free[key])
     return cons, groups
 
 
@@ -267,6 +274,7 @@ def _fill(p: MProblem, s: OperationalSettings, order: list[tuple[str, str]], tar
     left = dict(p.supply)
     route_load: dict[tuple[str, str], float] = {}
     src_load: dict[str, float] = {}
+    dst_load: dict[str, float] = {}
     by_dest: dict[tuple[str, str], list[int]] = {}
     for k, v in enumerate(p.vars):
         by_dest.setdefault((v.j, v.r), []).append(k)
@@ -278,13 +286,16 @@ def _fill(p: MProblem, s: OperationalSettings, order: list[tuple[str, str]], tar
             v = p.vars[k]
             cap_r = (s.vehicle_capacity_units - route_load.get((v.i, v.j), 0.0)) / v.load
             cap_s = (s.source_dispatch_capacity_units - src_load.get(v.i, 0.0)) / v.load
-            q = int(max(0, min(need, left.get((v.i, v.r), 0), math.floor(cap_r + 1e-9), math.floor(cap_s + 1e-9))))
+            cap_d = (p.dest_free[v.j] - dst_load.get(v.j, 0.0)) / v.load if v.j in p.dest_free else math.inf
+            q = int(max(0, min(need, left.get((v.i, v.r), 0), math.floor(cap_r + 1e-9), math.floor(cap_s + 1e-9),
+                               math.floor(cap_d + 1e-9) if cap_d != math.inf else need)))
             if q <= 0:
                 continue
             x[k] += q
             left[(v.i, v.r)] -= q
             route_load[(v.i, v.j)] = route_load.get((v.i, v.j), 0.0) + q * v.load
             src_load[v.i] = src_load.get(v.i, 0.0) + q * v.load
+            dst_load[v.j] = dst_load.get(v.j, 0.0) + q * v.load
             need -= q
 
 
@@ -334,7 +345,7 @@ def verify(p: MProblem, s: OperationalSettings, x: np.ndarray) -> list[str]:
     for k, v in enumerate(p.vars):
         q = x[k]
         for key, add in (((("s", v.i, v.r)), q), (("d", v.j, v.r), q), (("route", v.i, v.j), q * v.load),
-                         (("src", v.i), q * v.load)):
+                         (("src", v.i), q * v.load), (("dst", v.j), q * v.load)):
             agg[key] = agg.get(key, 0.0) + add
         if v.dist > s.max_route_km and q > 0:
             errs.append(f"unreachable route {v.i}->{v.j}")
@@ -347,6 +358,8 @@ def verify(p: MProblem, s: OperationalSettings, x: np.ndarray) -> list[str]:
             errs.append(f"route {key[1]}->{key[2]} exceeds vehicle capacity")
         if key[0] == "src" and q > s.source_dispatch_capacity_units + 1e-6:
             errs.append(f"source {key[1]} exceeds dispatch capacity")
+        if key[0] == "dst" and key[1] in p.dest_free and q > p.dest_free[key[1]] + 1e-6:
+            errs.append(f"destination {key[1]} exceeds its free storage")
     return errs
 
 
@@ -433,6 +446,15 @@ def limiting_constraints(p: MProblem, s: OperationalSettings, x: np.ndarray) -> 
     for k, v in enumerate(p.vars):
         route[(v.i, v.j)] = route.get((v.i, v.j), 0.0) + x[k] * v.load
         src[v.i] = src.get(v.i, 0.0) + x[k] * v.load
+    dst: dict = {}
+    smallest: dict = {}  # heaviest per-item load among resources bound for j
+    for k, v in enumerate(p.vars):
+        if v.j in p.dest_free:
+            dst[v.j] = dst.get(v.j, 0.0) + x[k] * v.load
+            smallest[v.j] = max(smallest.get(v.j, 0.0), v.load)
+    for j, ld in sorted(dst.items()):
+        if ld > p.dest_free[j] - smallest[j] + 1e-6:  # the heaviest item it was due no longer fits
+            out.append(f"destination {j}: free storage {p.dest_free[j]:g} load units binding")
     for (i, j), ld in route.items():
         if ld >= s.vehicle_capacity_units - 1e-6:
             out.append(f"route {i}→{j}: vehicle capacity {s.vehicle_capacity_units:g} load units binding")
@@ -445,9 +467,9 @@ def limiting_constraints(p: MProblem, s: OperationalSettings, x: np.ndarray) -> 
 
 
 def run_all(reqs: list[ResourceRequirement], coords: dict, severity_weight: dict, s: OperationalSettings,
-            resources: list[str]) -> dict:
+            resources: list[str], dest_free: dict[str, float] | None = None) -> dict:
     t0 = time.perf_counter()
-    p = build(reqs, coords, severity_weight, s, resources)
+    p = build(reqs, coords, severity_weight, s, resources, dest_free)
     sol = solve(p, s)
     solver = "HiGHS MILP (scipy.optimize.milp), staged lexicographic"
     x, status, fb, fb_reason = sol["x"], sol["status"], sol["fallback"], sol["fallback_reason"]
@@ -463,12 +485,14 @@ def run_all(reqs: list[ResourceRequirement], coords: dict, severity_weight: dict
     digest = hashlib.sha256(json.dumps({
         "s": sorted((k[0], k[1], v) for k, v in p.supply.items()),
         "d": sorted((k[0], k[1], v, round(p.weight[k], 4)) for k, v in p.demand.items()),
-        "cfg": s.model_dump(mode="json"), "r": resources}, sort_keys=True).encode()).hexdigest()[:16]
+        "cfg": s.model_dump(mode="json"), "r": resources,
+        **({"k": sorted((j, round(f, 3)) for j, f in p.dest_free.items())} if p.dest_free else {})}, sort_keys=True).encode()).hexdigest()[:16]
     formulation = {
         "variable": "x[i,j,r] ∈ ℤ≥0 items of resource r from source i to destination j",
         "stages": ["1: max Σ w[j,r]·x", "2: min Σ ℓ_r·c_ij·x | stage 1 fixed", "3: min Σ y_ij | stages 1–2 fixed"],
         "constraints": ["Σ_j x[i,j,r] ≤ s[i,r]", "Σ_i x[i,j,r] ≤ d[j,r]", "Σ_r ℓ_r·x[i,j,r] ≤ V (vehicle trip)",
-                        "Σ_{j,r} ℓ_r·x[i,j,r] ≤ C (source dispatch)", "Σ_i x[i,j,r] ≥ f[j,r] (fairness floor)",
+                        "Σ_{j,r} ℓ_r·x[i,j,r] ≤ C (source dispatch)",
+                        "Σ_{i,r} ℓ_r·x[i,j,r] ≤ K_j (destination free storage, only where entered)", "Σ_i x[i,j,r] ≥ f[j,r] (fairness floor)",
                         "x = 0 beyond max_route_km; no variable links different resources (no substitution)"],
         "parameters": {"phi_fairness_floor": s.fairness_floor, "V_vehicle_capacity_units": s.vehicle_capacity_units,
                        "C_source_dispatch_units": s.source_dispatch_capacity_units, "max_route_km": s.max_route_km,

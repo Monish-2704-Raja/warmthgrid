@@ -1,6 +1,6 @@
 # WarmthGrid status
 
-Clock: upgrade started 2026-12-18 18:58 IST; this update 2026-12-18 20:55 IST. Internal feature freeze Sun 20 Dec 10:00 IST
+Clock: upgrade started 2026-12-18 18:58 IST; this update 2026-12-18 21:08 IST. Internal feature freeze Sun 20 Dec 10:00 IST
 (~37 h left); internal submission-readiness target 20 Dec 18:00 IST (an internal target, not the official deadline).
 Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI_RESOURCE_UPGRADE_PLAN.md`.
 
@@ -20,8 +20,10 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 - Commits: 1447d2c (core), 179a330 (UI), 8e707da (agents/evals), f045d06 (docs), then the Qwen result + harness fix.
 
 ## Verified (18 Dec, after the upgrade)
-- pytest 345 passed, 8 skipped. Playwright 55 passed, 1 skipped (opt-in screenshots). tsc, eslint clean.
-- With DynamoDB Local + LocalStack (20:50 IST): full backend 353 passed, 0 skipped; ledger tests pass on both.
+- pytest 354 passed, 8 skipped. Playwright 55 passed, 1 skipped (opt-in screenshots). tsc, eslint clean.
+- With DynamoDB Local + LocalStack (21:00 IST): full backend 362 passed, 0 skipped; ledger tests pass on both.
+- Optional destination storage limit (coordinator-entered, load units) in MILP, baselines and checks; Inventory UI.
+- Performance measured: MILP 58–195 ms per scenario; read endpoints ≤ 9 ms (`docs/benchmarks/`). Polling bounded.
 - SAM local rebuilt (20:45 IST): eight-resource plan (122 lines) proposed, approved, dispatched, received short and
   reconciled through the API Lambda with TOTP sign-in. Found and fixed: scenarios D–F not selectable over HTTP;
   eight-resource dispatch over DynamoDB's 100-item transaction limit. Both have regression tests.
@@ -38,7 +40,7 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 ## Scope cuts
 - OSM road routing: distance stays haversine × road factor (no verified routing source in time).
 - Clothing sizes: recorded per stock record, not optimised (allocation is per resource, size "ALL").
-- Destination storage capacity: not constrained, no verified capacity data. Vehicle and source capacities are.
+- Destination storage: constrained only where a coordinator enters a measured capacity; none in the pilot data.
 - DUSIB occupancy: off by default in code; on in the local `.env` after the team approved reuse on 18 Dec (53b4f05);
   a separate signal, never used to infer stock.
 - AWS cloud: nothing deployed (no account). Bedrock not exercised.

@@ -254,6 +254,16 @@ class Platform:
         self.audit(p, "location.positioned", "location", loc_id, before=[loc.lat, loc.lon], after=[new.lat, new.lon])
         return new
 
+    def set_storage_capacity(self, p: Principal, loc_id: str, units: float | None, version: int) -> Location:
+        """A coordinator enters a site's verified storage space (load units), or clears it (None = not constrained)."""
+        p.require(Role.COORDINATOR, action="set_storage_capacity")
+        loc = self.location(loc_id)
+        if loc.kind == LocationKind.STREET:
+            raise ValidationFailed("street sites hold no stock, so they have no storage capacity")
+        new = self.repo.put_location(loc.model_copy(update={"storage_capacity_units": units}), version)
+        self.audit(p, "location.storage_capacity", "location", loc_id, before=loc.storage_capacity_units, after=units)
+        return new
+
     def sync_dusib(self, payload: dict) -> dict:
         """Load DUSIB shelters as real locations and their latest reported night counts as headcounts.
 

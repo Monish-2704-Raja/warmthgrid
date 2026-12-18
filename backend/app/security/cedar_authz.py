@@ -26,7 +26,7 @@ ACTIONS = frozenset({
     "set_data_mode", "update_settings", "run_optimisation", "propose_dispatch", "approve_dispatch",
     "reject_dispatch", "issue_dispatch", "cancel_dispatch", "confirm_delivery", "run_agents",
     "cancel_agents", "refresh_source", "view_audit", "view_operations", "reset_demo_data", "manage_users",
-    "manage_channels", "record_issue", "reconcile_dispatch",
+    "manage_channels", "record_issue", "reconcile_dispatch", "set_storage_capacity",
 })
 
 

@@ -16,6 +16,7 @@ permit (
     WarmthGrid::Action::"verify_field_report",
     WarmthGrid::Action::"record_stock_count",
     WarmthGrid::Action::"set_site_position",
+    WarmthGrid::Action::"set_storage_capacity",
     WarmthGrid::Action::"set_data_mode",
     WarmthGrid::Action::"update_settings",
     WarmthGrid::Action::"run_optimisation",

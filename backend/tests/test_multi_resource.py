@@ -583,3 +583,71 @@ def test_memory_store_enforces_the_dynamodb_transaction_limit(pf):
     with pytest.raises(ConflictError, match="too large"):
         repo.commit_ledger([(r, r.version)], mv)
     assert repo.list_stock()[0].version == r.version
+
+
+@pytest.mark.parametrize("sid", ["LIVE", "A", "B", "C", "D", "E", "F"])
+def test_every_scenario_eight_resource_plan_runs_to_completion(pf, sid):
+    """Each demo scenario's full eight-resource plan proposes, approves, dispatches and is fully received, with every
+    ledger step inside the 100-item transaction limit the memory store now enforces."""
+    pf.set_scenario(C, sid)
+    run, plan = plan_for(pf, ALL8)
+    plan = pf.approve(C, plan.id, plan.version, "ok")
+    plan = pf.issue(C, plan.id, plan.version)
+    for ln in plan.lines:
+        plan = pf.resources.confirm(C, plan, ln.id, DeliveryReceipt(received_good=ln.quantity))
+    assert plan.status == DispatchStatus.COMPLETED
+    assert all(r.reserved == 0 for r in pf.repo.list_stock())
+
+
+# ------------------------------------------------------------------ destination storage capacity (optional)
+def _load_into(run, j):
+    return sum(ln.load_units for ln in run.optimised.lines if ln.destination_id == j)  # load_units = line total
+
+
+def test_destination_storage_capacity_is_respected_by_optimiser_and_baselines(pf):
+    """Only a site with an entered storage capacity is constrained; every strategy respects its free space."""
+    pf.set_scenario(C, "B")
+    before = pf.resources.optimise(C, MultiOptimisationRequest(resources=ALL8))
+    shelters = {x.id for x in pf.repo.list_locations() if x.kind.value == "shelter"}
+    loads = {ln.destination_id for ln in before.optimised.lines} & shelters
+    j = max(loads, key=lambda d: _load_into(before, d))
+    free_now = pf.resources._free_storage()
+    assert free_now == {}  # nothing entered: unconstrained, as before
+    used = sum(engine.CATALOGUE_BY_ID[r.resource_id].load_units * (r.on_hand + r.incoming_confirmed)
+               for r in pf.repo.list_stock() if r.location_id == j)
+    cap = used + _load_into(before, j) / 2
+    loc = pf.location(j)
+    pf.set_storage_capacity(C, j, cap, loc.version)
+    free = pf.resources._free_storage()[j]
+    assert free == pytest.approx(cap - used)
+    after = pf.resources.optimise(C, MultiOptimisationRequest(resources=ALL8))
+    assert after.inputs_digest != before.inputs_digest
+    assert _load_into(after, j) <= free + 1e-6
+    for strat in after.baselines.values():
+        assert sum(ln.load_units for ln in strat.lines if ln.destination_id == j) <= free + 1e-6
+    assert any(f"destination {j}: free storage" in c for c in after.limiting_constraints)
+    assert "fallback" not in after.solver_status
+    pf.set_storage_capacity(C, j, None, pf.location(j).version)
+    again = pf.resources.optimise(C, MultiOptimisationRequest(resources=ALL8))
+    assert again.inputs_digest == before.inputs_digest
+
+
+def test_storage_capacity_api_is_coordinator_only_and_audited(client):
+    loc = next(x for x in client.get("/v1/locations", headers=VIEWER).json()["data"] if x["kind"] == "shelter")
+    body = {"storage_capacity_units": 500}
+    for h in (VIEWER, FIELD):
+        assert client.put(f"/v1/locations/{loc['id']}/storage-capacity", json=body,
+                          headers={**h, "If-Match": str(loc["version"])}).status_code == 403
+    r = client.put(f"/v1/locations/{loc['id']}/storage-capacity", json=body,
+                   headers={**COORD, "If-Match": str(loc["version"])})
+    assert r.status_code == 200 and r.json()["data"]["storage_capacity_units"] == 500
+    assert client.put(f"/v1/locations/{loc['id']}/storage-capacity", json={"storage_capacity_units": -1},
+                      headers={**COORD, "If-Match": str(r.json()["data"]["version"])}).status_code == 400
+    r = client.put(f"/v1/locations/{loc['id']}/storage-capacity", json={"storage_capacity_units": None},
+                   headers={**COORD, "If-Match": str(r.json()["data"]["version"])})
+    assert r.status_code == 200 and r.json()["data"]["storage_capacity_units"] is None
+    street = next(x for x in client.get("/v1/locations", headers=VIEWER).json()["data"] if x["kind"] == "street")
+    assert client.put(f"/v1/locations/{street['id']}/storage-capacity", json=body,
+                      headers={**COORD, "If-Match": str(street["version"])}).status_code == 422
+    audit = client.get("/v1/audit-events", headers=COORD).json()["data"]
+    assert any(e["action"] == "location.storage_capacity" for e in (audit if isinstance(audit, list) else audit["items"]))
