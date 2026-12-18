@@ -48,7 +48,9 @@ CI runs gitleaks over the full history, Bandit, pip-audit, npm audit, Trivy conf
   - Deny by default; permits per role; a `forbid` refuses every action from a session that still owes a password change or two-step enrolment, whatever the role.
   - Each 403 is written to the audit history as `authz.denied`, naming the action and the layer (role or Cedar) that refused it.
   - `tests/test_cedar.py` (16) reads every `require(...)` call in the code and fails if Cedar and the code disagree for any role and action. Measured 31 µs per decision.
-  - Not covered: plain reads (any signed-in role) do not go through Cedar, except the audit history. Approval does not yet require a second person (a proposer can approve their own plan); adding that is one `forbid` but changes the workflow, so it is the team's call.
+  - Not covered: plain reads (any signed-in role) do not go through Cedar, except the audit history and the AWS operations list (`view_operations`, coordinators and admins: it names buckets and topics). Approval does not yet require a second person (a proposer can approve their own plan); adding that is one `forbid` but changes the workflow, so it is the team's call.
+
+- **AWS calls (LocalStack, 18 Dec):** the LocalStack token lives only in the git-ignored, owner-only `infra/local/.localstack.env` and goes to Docker by `env_file`; the app sends LocalStack placeholder credentials, never real ones. `WG_AWS_ENDPOINT_URL` is refused when `WG_ENV=aws`. The EventBridge queue consumer acts only on `Scheduled Event`s from `aws.events` naming the configured rule; other messages are ignored and deleted. Snapshots and plans are written with AES256; the emulated bucket blocks public access. In the template the API Lambda may write only `plans/*` and publish only to the alert topic.
 
 ## Agent safety
 

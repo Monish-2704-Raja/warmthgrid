@@ -3,7 +3,7 @@
 import { DataNote } from "@/components/mode";
 import { BadgeCheck } from "lucide-react";
 import { ExplainPanel, FieldReportButton } from "@/components/ops";
-import { AlertsPanel, SourcesPanel } from "@/components/sources";
+import { AlertsPanel, CloudPanel, SourcesPanel } from "@/components/sources";
 import { Button, ErrorState, InlineError, Loading, PageHeader, Panel, ProvTag, cx } from "@/components/ui/primitives";
 import { api, useMutation, useResource, useRole } from "@/lib/api";
 import { ago, hoursLabel, kindLabel } from "@/lib/format";
@@ -41,6 +41,7 @@ function VerifyButton({ obs }: { obs: Observation }) {
 export default function DataQualityPage() {
   const { data, error, reload } = useResource<DataQuality>("/v1/data-quality");
   const as = useResource<{ items: Assessment[] }>("/v1/assessments");
+  const role = useRole();
   if (error) return <ErrorState error={error} retry={reload} />;
   return (
     <>
@@ -64,6 +65,7 @@ export default function DataQualityPage() {
 
           <SourcesPanel />
           <AlertsPanel />
+          {(role === "coordinator" || role === "admin") && <CloudPanel />}
 
           <Panel title={`Field reports awaiting verification (${data.unverified_reports.length})`} bodyClassName="p-0">
             {data.unverified_reports.length === 0 ? <p className="p-4 text-sm text-fg-muted">All field reports are verified.</p> : (

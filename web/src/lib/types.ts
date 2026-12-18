@@ -281,6 +281,22 @@ export interface SourceRefresh {
   outcome: "updated" | "not_modified" | "error" | "disabled"; http_status: number | null; attempts: number;
   items: number | null; source_time: string | null; error: string | null; actor: string | null;
 }
+export interface CloudOperation {
+  at: string; service: "s3" | "sns"; operation: string; target: string; ok: boolean;
+  ref: string | null; error: string | null; environment: string; endpoint: string;
+}
+export interface ScheduledRun {
+  received_at: string; message_id: string; outcome: "ok" | "nothing_due" | "ignored" | "failed";
+  event_id?: string; event_time?: string; reason?: string; error?: string; attempt?: number; dropped?: boolean;
+  duration_s?: number; snapshot_key?: string | null; sources_not_due?: string[];
+  sources?: { source: string; outcome: string; items: number | null; error: string | null }[];
+}
+export interface CloudOperations {
+  environment: string; endpoint: string; bucket: string | null; topic: string | null;
+  operations: CloudOperation[];
+  eventbridge: { rule: string; queue: string; runs: ScheduledRun[] } | null;
+}
+
 export interface SourceHealth {
   id: string; name: string; publisher: string; url: string; kind: string; schedule_s: number; max_age_s: number;
   terms: string; enabled: boolean; disabled_reason: string | null; status: SourceStatus; provenance: Provenance;

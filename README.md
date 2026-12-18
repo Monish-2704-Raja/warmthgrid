@@ -41,9 +41,10 @@ Live mode never infers blanket stock or street homelessness from shelter occupan
 | **AWS Lambda Python base image** (`public.ecr.aws/lambda/python:3.12`) | Free image | The same runtime the cloud Lambdas use | Yes, locally |
 | **Amazon DynamoDB Local** 2.6 (AWS, free) | Free local edition | The real DynamoDB code path: single table, conditional writes, transactions, TTL | Yes: integration tests and the local Lambdas |
 | **Ollama** + **Qwen3 4B Instruct 2507** (Apache-2.0) | Yes | Local model behind Strands; about 2.3 s per answer, 4 GB, all on the GPU | Yes |
+| **LocalStack** 2026.12 (AWS emulator, free Hobby plan, needs an auth token) | Emulator | S3 snapshots and approved plans, SNS notices, an EventBridge rule that triggers the scheduled refresh | Yes, **emulated** on this Mac: `docs/aws/localstack_evidence_2026-12-18.json` |
 | AWS cloud: API Gateway, Lambda, DynamoDB, S3, SNS, EventBridge, Secrets Manager, Bedrock, Amplify | No | Defined in `infra/template.yaml` and `amplify.yml` | **Not deployed.** The template passes `sam validate --lint` and cfn-lint only |
 
-**Not deployed to AWS.** No AWS account was activated for this project, and nothing in this repository claims a cloud deployment. S3 snapshots, SNS alerts and Bedrock are not exercised locally.
+**Not deployed to AWS.** No AWS account was activated for this project, and nothing in this repository claims a cloud deployment. S3, SNS and EventBridge run against LocalStack, an emulator on this Mac; Bedrock is not exercised. The three environments (SAM local, LocalStack, AWS cloud) are explained in [docs/AWS_DEPLOYMENT_GUIDE.md](docs/AWS_DEPLOYMENT_GUIDE.md).
 
 ## The agents
 
@@ -128,6 +129,24 @@ Docker Desktop's socket is not the default one SAM looks for. If SAM says it can
 ```bash
 export DOCKER_HOST=unix://$HOME/.docker/run/docker.sock
 ```
+
+## S3, SNS and EventBridge on LocalStack (no AWS account)
+
+Needs a free LocalStack account and its auth token, saved to a git-ignored file:
+
+```bash
+sh infra/local/save_localstack_token.sh
+```
+
+```bash
+docker compose -f infra/local/docker-compose.yml --profile localstack up -d localstack
+```
+
+```bash
+backend/.venv/bin/python infra/local/localstack_setup.py
+```
+
+Add the `WG_*` lines it prints to `backend/.env` and restart the API. The EventBridge rule then fires every 5 minutes and the API refreshes whichever sources are due, writes a snapshot to S3 and sends an SNS alert on bad nights. Approving a dispatch archives the plan to S3 and publishes a notice. Coordinators see every call, labelled "Emulated by LocalStack", under Data Quality, AWS services. Details: [docs/AWS_DEPLOYMENT_GUIDE.md](docs/AWS_DEPLOYMENT_GUIDE.md).
 
 ## Tests
 

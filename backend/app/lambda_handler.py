@@ -10,17 +10,13 @@
 """
 from __future__ import annotations
 
-import json
 import logging
-from datetime import datetime, timezone
 
 from mangum import Mangum
 
-from app.config import get_settings
 from app.main import app
 
 api = Mangum(app, lifespan="off")
-log = logging.getLogger("warmthgrid.scheduled")
 
 
 def workflow(event, context):  # noqa: ARG001
@@ -33,32 +29,9 @@ def workflow(event, context):  # noqa: ARG001
 
 
 def scheduled(event, context):  # noqa: ARG001
-    import boto3
+    """EventBridge Scheduler target: refresh sources, snapshot to S3, alert by SNS (see app.services.cloud)."""
+    from app.services.cloud import scheduled_run
 
-    s = get_settings()
-    pf = app.state.platform
-    refreshes = app.state.sources.refresh_all("schedule")  # Open-Meteo, SACHET, DUSIB (if enabled)
-    pf.weather.live()
-    overview = pf.overview()
-    _, assessments = pf.assessments()
-    snapshot = {"generated_at": datetime.now(timezone.utc).isoformat(), "overview": overview,
-                "assessments": [a.model_dump(mode="json") for a in assessments],
-                "note": "Operational figures are SIMULATED pilot data."}
-    body = json.dumps(snapshot, default=str)
-    key = None
-    if s.snapshot_bucket:
-        key = f"snapshots/{datetime.now(timezone.utc):%Y/%m/%d/%H%M%S}.json"
-        boto3.client("s3", region_name=s.aws_region).put_object(
-            Bucket=s.snapshot_bucket, Key=key, Body=body.encode(), ContentType="application/json",
-            ServerSideEncryption="AES256")
-    severe = overview["weather"]["severity"] == "SEVERE"
-    if s.alert_topic_arn and (severe or overview["critical_locations"] > 0):
-        boto3.client("sns", region_name=s.aws_region).publish(
-            TopicArn=s.alert_topic_arn, Subject="WarmthGrid cold-night alert"[:100],
-            Message=(f"Tonight min {overview['weather']['tonight_min_c']} °C ({overview['weather']['severity']}). "
-                     f"{overview['shortage_locations']} sites short, {overview['people_without_blankets']} people "
-                     f"without blankets (simulated pilot data). Review the dispatch plan in WarmthGrid."))
-    log.info("scheduled refresh complete", extra={"snapshot_key": key, "severe": severe})
-    return {"ok": True, "snapshot_key": key, "severity": overview["weather"]["severity"],
-            "sources": [{"source": r.source_id, "outcome": r.outcome, "items": r.items, "error": r.error}
-                        for r in refreshes]}
+    rule = str((event or {}).get("resources", ["scheduler"])[0]).rsplit("/", 1)[-1][:64]
+    return scheduled_run(app.state.platform, app.state.sources, app.state.cloud,
+                         f"eventbridge:{rule}:{(event or {}).get('id', 'unknown')}")

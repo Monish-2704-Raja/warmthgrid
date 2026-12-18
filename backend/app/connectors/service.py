@@ -108,11 +108,25 @@ class SourceService:
         t.start()
         return t
 
-    def refresh_all(self, trigger: str = "schedule") -> list[SourceRefresh]:
+    def refresh_due(self, trigger: str = "schedule", actor: str | None = None) -> tuple[list[SourceRefresh], list[str]]:
+        """Refresh only sources whose own schedule says they are due; however often the caller fires,
+        no source is polled faster than it changes. Returns (refreshes, ids skipped as not yet due)."""
+        due = [sid for sid in self.connectors if self.due(sid)]
+        skipped = [sid for sid in self.connectors if sid not in due]
+        out = []
+        for sid in due:
+            try:
+                out.append(self.refresh(sid, trigger, actor))
+            except RuntimeError as exc:  # already running elsewhere
+                log.info("refresh skipped", extra={"source": sid, "reason": str(exc)})
+                skipped.append(sid)
+        return out, skipped
+
+    def refresh_all(self, trigger: str = "schedule", actor: str | None = None) -> list[SourceRefresh]:
         out = []
         for sid in self.connectors:
             try:
-                out.append(self.refresh(sid, trigger))
+                out.append(self.refresh(sid, trigger, actor))
             except RuntimeError as exc:  # already running elsewhere
                 log.info("refresh skipped", extra={"source": sid, "reason": str(exc)})
         return out

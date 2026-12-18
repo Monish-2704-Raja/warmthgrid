@@ -16,3 +16,6 @@ infra/.aws-sam/
 # OS
 .DS_Store
 
+
+# LocalStack auth token (never commit)
+infra/local/.localstack.env

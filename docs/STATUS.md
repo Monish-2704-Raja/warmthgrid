@@ -34,21 +34,21 @@ Branch `stage-completion` (from agentic-upgrade c4703a9). Product background: `d
 - P0.6 in progress (17 Dec): scans clean (Bandit 0 med/high; pip-audit, npm audit 0; cfn-lint clean; gitleaks: 1 test-only key in 5c7c89c, now random per run, allowlisted). CI adds Bandit + gitleaks. Compose stack (private API, internal key) built and signed in for real. 25 agent eval cases (`backend/evals`, in pytest deterministic). Docs: security review, write-up (AI tools incl. Claude) rewritten.
 - Stage 2 live data (18 Dec): connector framework (`app/connectors/`, refresh history, health, provenance), Open-Meteo, SACHET and DUSIB live (DUSIB reuse approved by team 18 Dec; 382 shelters, 2 live cycles, no personal data stored); `/v1/sources`, `/v1/alerts`, `/v1/shelter-occupancy`; Data Quality page shows sources and Delhi alerts. Details: `docs/DATA_SOURCES.md`.
 - Stage 3 LIVE/DEMO separation (18 Dec): scenario `REAL` = real records only (382 DUSIB shelters imported; stock UNKNOWN until counted; unplaced sites off map and out of the MILP); demo reset keeps real data; coordinator can place a site and record a count from its detail panel. Details: DATA_SOURCES.md.
-- Cedar (18 Dec): second authorisation layer on all 22 role checks + audit read; deny by default; restricted sessions forbidden; denials audited; 16 tests incl. code/Cedar agreement for every role x action. LocalStack blocked: needs an auth token (account), see Blockers.
+- Cedar (18 Dec): second authorisation layer on all role checks + audit and operations reads; deny by default; restricted sessions forbidden; denials audited; code/Cedar agreement test for every role x action.
+- LocalStack (18 Dec, EMULATED): 2026.12.0 Pro, licence active. `app/services/cloud.py`: S3 snapshots + approved plans, SNS notices, EventBridge rule -> SQS -> API scheduled job (due sources only; nothing due = no snapshot/alert). Setup `infra/local/localstack_setup.py`; Data Quality "AWS services" panel; evidence `docs/aws/localstack_evidence_2026-12-18.json`; guide `docs/AWS_DEPLOYMENT_GUIDE.md`. Template: API Lambda may PutObject plans/* and Publish to the alert topic.
 - CI fixed (18 Dec): e2e dist folder; Trivy pin v0.36.0, 3 findings accepted in `.trivyignore.yaml`.
 
 ## Test evidence
-- Latest (18 Dec, Cedar): Pytest 213 + 2 skipped; Playwright + axe 46; tsc, ESLint clean. Browser check: Live data shows 382 shelters, stock unknown, place + count work.
+- Latest (18 Dec, LocalStack): Pytest 230 + 3 skipped (LocalStack round trip passes with WG_TEST_LOCALSTACK_URL); Playwright 46 (Cedar run); tsc, ESLint clean; sam validate --lint. Live: EB event -> 3 sources refreshed (DUSIB 382) in 51 s, snapshot + alert in S3/SNS, approval archived plan to S3 (AES256) + notice; panel checked in browser.
 - Qwen eval (18 Dec): 25/25 (2 re-scored after harness wording fixes), schema valid 100%, median 67 s; `docs/evals/`.
 - Local Lambda run WF-6E3B093646: ApiFunction -> async invoke -> WorkflowFunction (sam local start-lambda, 202) -> 4 Strands agents on Qwen via Ollama, 85.6 s, verified with warnings, 31 events in DynamoDB Local; shown on /command (web on SAM, port 3002). ScheduledFunction invoked: forecast refresh 1.3 s (S3/SNS not exercised).
 - Real Qwen runs, scenarios LIVE/B/C: all 4 agents on the model, ~65 s, plan checks pass; a wrong number (134.9 vs 133.9 km) was flagged. Checks do not catch contradictory reasoning or wrong comparisons.
 - Benchmark `docs/benchmarks/ollama-qwen3-4b-instruct.json` (5 tasks x 3, real calls): pass 93.3%, tool calls 100%, schema valid 100%, median 2.3 s. Cedar decision 31 µs.
 ## Next
-- LocalStack S3/SNS/EventBridge once a token exists; 8+ eval cases, rate limiter, backup/restore.
+- 8+ eval cases (33 total), shared rate limiter, backup/restore with a tested restore, load test.
 
 ## Blockers (need the team)
 - Push approval for stage-completion; video recording.
-- LocalStack: image needs LOCALSTACK_AUTH_TOKEN (free Hobby plan, non-commercial; account by the team). Not bypassed.
 
 ## Decisions
 - Models never set quantities, change stock or approve; the MILP decides, a human approves.
@@ -56,4 +56,4 @@ Branch `stage-completion` (from agentic-upgrade c4703a9). Product background: `d
 - Ollama bound to 127.0.0.1; Lambda containers reach it via host.docker.internal (Docker Desktop).
 
 ## Deployment
-- Nothing deployed to AWS. Runs locally only (uvicorn, or SAM local Lambdas + DynamoDB Local).
+- Nothing deployed to AWS. Runs locally only (uvicorn, or SAM local Lambdas + DynamoDB Local; S3/SNS/EventBridge emulated by LocalStack).

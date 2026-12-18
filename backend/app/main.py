@@ -30,6 +30,7 @@ from app.domain.models import Role
 from app.services.auth import AuthError, AuthService, PolicyError, RateLimited
 from app.services.auth_store import AuthStore, DynamoAuthStore, MemoryAuthStore
 from app.services.messaging import DynamoMessageStore, MemoryMessageStore, MessageStore, MessagingService, SlowDown
+from app.services.cloud import CloudOutputs, EventBridgeQueueConsumer, scheduled_run
 from app.services.platform import ForbiddenError, Platform, ValidationFailed
 from app.services.repository import ConflictError, DynamoRepository, MemoryRepository, NotFoundError, Repository
 
@@ -121,7 +122,15 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
                 app.state.platform.sync_dusib(st.payload)
             except Exception:  # noqa: BLE001 - startup must not fail on a bad stored payload; it is logged
                 log.exception("dusib import at startup failed")
-    if s.local_source_timer and s.env == "local":
+    app.state.cloud = CloudOutputs(s, app.state.platform)
+    if app.state.cloud.enabled:
+        app.state.platform.listeners.append(app.state.cloud.on_event)
+    app.state.events_consumer = None
+    if s.events_queue_url and s.env == "local":  # EventBridge (LocalStack) drives refreshes; no local timer
+        app.state.events_consumer = EventBridgeQueueConsumer(
+            app.state.cloud, s.events_queue_url, s.events_rule_name,
+            lambda actor: scheduled_run(app.state.platform, app.state.sources, app.state.cloud, actor)).start()
+    elif s.local_source_timer and s.env == "local":
         app.state.source_timer = app.state.sources.start_local_timer()
     app.state.auth = AuthService(s, auth_store or build_auth_store(s), app.state.platform.repo)
     app.state.messaging = MessagingService(message_store or build_message_store(s), app.state.platform.audit)

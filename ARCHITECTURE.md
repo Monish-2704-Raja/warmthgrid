@@ -25,6 +25,20 @@ flowchart LR
 
 Without SAM, the same FastAPI app also runs directly under uvicorn, with an in-memory repository (optionally saved to a JSON file) and agent runs on a background thread. No AWS account or credentials are needed for either path.
 
+**1b. LocalStack (AWS emulator on this Mac)**
+
+```mermaid
+flowchart LR
+  EB[EventBridge rule<br/>rate 5 min] --> Q[SQS queue]
+  Q -->|Scheduled Event from the rule only| API[API: scheduled job]
+  API -->|due sources only| SRC[Open-Meteo, SACHET, DUSIB]
+  API --> S3[(S3: snapshots/, plans/)]
+  API --> SNS[SNS topic] --> IN[SQS inbox<br/>stands in for email]
+  APPROVE[Dispatch approved] --> API
+```
+
+All of this is emulated: LocalStack on 127.0.0.1:4566 with placeholder credentials. In AWS the rule's target is the scheduled Lambda, so the queue is local only. S3/SNS failures are recorded, never raised into the action that caused them. `WG_AWS_ENDPOINT_URL` is refused when `WG_ENV=aws`.
+
 **2. AWS cloud (`infra/template.yaml`, not deployed)**
 
 ```mermaid
@@ -38,6 +52,8 @@ flowchart LR
   L2 --> DDB
   L2 --> S3[(S3 snapshots)]
   L2 --> SNS[SNS alerts]
+  L1 -->|approved plans| S3
+  L1 -->|dispatch notices| SNS
   L3 -->|Strands BedrockModel| BR[Bedrock: open-weight model<br/>or deterministic mode]
 ```
 

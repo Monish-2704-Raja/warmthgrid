@@ -1,0 +1,143 @@
+{
+ "note": "Captured 18 Dec 2026 from a LocalStack AWS emulator on the developer's Mac. EMULATED: no real AWS resource exists.",
+ "localstack": {
+  "version": "2026.12.0:374a0f1d",
+  "edition": "pro",
+  "license_activated": true,
+  "services": {
+   "events": "running",
+   "s3": "running",
+   "sns": "running",
+   "sqs": "running"
+  }
+ },
+ "resources": {
+  "bucket_objects": [
+   {
+    "key": "plans/DSP-9306E5C414/approved-v2.json",
+    "size": 4657
+   },
+   {
+    "key": "snapshots/2026/12/18/061123.json",
+    "size": 26866
+   },
+   {
+    "key": "snapshots/2026/12/18/061124.json",
+    "size": 25386
+   },
+   {
+    "key": "snapshots/2026/12/18/061150.json",
+    "size": 25386
+   },
+   {
+    "key": "snapshots/2026/12/18/061250.json",
+    "size": 25386
+   },
+   {
+    "key": "snapshots/2026/12/18/061446.json",
+    "size": 26866
+   }
+  ],
+  "topic_subscriptions": [
+   {
+    "protocol": "sqs",
+    "endpoint": "arn:aws:sqs:ap-south-1:000000000000:warmthgrid-alerts-inbox-local"
+   }
+  ],
+  "eventbridge_rule": {
+   "name": "warmthgrid-scheduled-local",
+   "state": "ENABLED",
+   "schedule": "rate(5 minutes)",
+   "targets": [
+    "arn:aws:sqs:ap-south-1:000000000000:warmthgrid-scheduled-local"
+   ]
+  }
+ },
+ "api_log_last_run": [
+  {
+   "ts": "2026-12-18T06:14:46.721302+00:00",
+   "msg": "cloud call",
+   "service": "s3",
+   "operation": "PutObject",
+   "target": "s3://warmthgrid-local-snapshots/snapshots/2026/12/18/061446.json",
+   "ok": true,
+   "ref": "c4539b28812d91dc4f47606841b48ab7",
+   "error": null,
+   "environment": "LocalStack (emulated)",
+   "endpoint": "http://127.0.0.1:4566"
+  },
+  {
+   "ts": "2026-12-18T06:14:46.730297+00:00",
+   "msg": "cloud call",
+   "service": "sns",
+   "operation": "Publish",
+   "target": "arn:aws:sns:ap-south-1:000000000000:warmthgrid-alerts-local",
+   "ok": true,
+   "ref": "570b73f2-09e3-4232-b195-413a68b290e5",
+   "error": null,
+   "environment": "LocalStack (emulated)",
+   "endpoint": "http://127.0.0.1:4566"
+  },
+  {
+   "ts": "2026-12-18T06:14:46.730333+00:00",
+   "msg": "scheduled run complete",
+   "snapshot_key": "snapshots/2026/12/18/061446.json",
+   "actor": "eventbridge:warmthgrid-scheduled-local:7800191e-86a1-495e-9e93-ed2ed4ddc508"
+  },
+  {
+   "ts": "2026-12-18T06:14:50.016619+00:00",
+   "msg": "scheduled run: no source due",
+   "actor": "eventbridge:warmthgrid-scheduled-local:b99854c6-b00f-4cd9-8d0f-26e698d7ba4b",
+   "not_due": [
+    "open-meteo",
+    "sachet",
+    "dusib"
+   ]
+  },
+  {
+   "ts": "2026-12-18T06:15:50.018777+00:00",
+   "msg": "scheduled run: no source due",
+   "actor": "eventbridge:warmthgrid-scheduled-local:65ab6de0-423c-4877-923c-9aafa17d68c6",
+   "not_due": [
+    "open-meteo",
+    "sachet",
+    "dusib"
+   ]
+  },
+  {
+   "ts": "2026-12-18T06:16:50.020146+00:00",
+   "msg": "scheduled run: no source due",
+   "actor": "eventbridge:warmthgrid-scheduled-local:80298710-5808-495a-94ce-7b029caffbe0",
+   "not_due": [
+    "open-meteo",
+    "sachet",
+    "dusib"
+   ]
+  }
+ ],
+ "first_run_earlier_session": {
+  "note": "From the API log of the first test run at 06:11 UTC (that log was overwritten on restart):",
+  "eventbridge_event": "d67e8e1b-52bb-4e7f-a79c-dd16ffcba9b3",
+  "duration_s": 51.09,
+  "sources": [
+   [
+    "open-meteo",
+    "updated",
+    1
+   ],
+   [
+    "sachet",
+    "updated",
+    0
+   ],
+   [
+    "dusib",
+    "updated",
+    382
+   ]
+  ],
+  "plan_approved": "DSP-9306E5C414",
+  "s3_plan_key": "plans/DSP-9306E5C414/approved-v2.json",
+  "s3_sse": "AES256"
+ }
+}

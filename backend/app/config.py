@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     dynamodb_endpoint: str | None = Field(default=None, pattern=r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?/?$")
     snapshot_bucket: str | None = None
     alert_topic_arn: str | None = None
+    # Local AWS emulator (LocalStack) for S3, SNS, SQS and EventBridge. Refused when WG_ENV=aws.
+    aws_endpoint_url: str | None = Field(default=None, pattern=r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?/?$")
+    # SQS queue an EventBridge schedule rule delivers to; the API runs the scheduled refresh for each message.
+    events_queue_url: str | None = Field(default=None, pattern=r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?/[A-Za-z0-9/_\-]+$")
+    events_rule_name: str = Field(default="warmthgrid-scheduled-local", pattern=r"^[A-Za-z0-9._\-]{1,64}$")
     aws_region: str = "ap-south-1"
 
     # auth
@@ -136,8 +141,9 @@ class Settings(BaseSettings):
             self.internal_api_key = SecretStr(_read_secret(self.internal_api_key_secret_arn, self.aws_region))
         if self.bootstrap_admin_password is None and self.bootstrap_admin_secret_arn and self.bootstrap_admin_email:
             self.bootstrap_admin_password = SecretStr(_read_secret(self.bootstrap_admin_secret_arn, self.aws_region))
-        if self.env == "aws" and (self.dynamodb_endpoint or self.lambda_endpoint):
-            raise ValueError("WG_DYNAMODB_ENDPOINT / WG_LAMBDA_ENDPOINT are for local AWS tools only and are refused in AWS")
+        if self.env == "aws" and (self.dynamodb_endpoint or self.lambda_endpoint or self.aws_endpoint_url):
+            raise ValueError("WG_DYNAMODB_ENDPOINT / WG_LAMBDA_ENDPOINT / WG_AWS_ENDPOINT_URL are for local AWS tools "
+                             "only and are refused in AWS")
         if self.env == "aws" and self.active_provider == "ollama":
             raise ValueError("Lambda cannot reach a self-hosted Ollama: set WG_MODEL_PROVIDER to bedrock or deterministic in AWS")
         if self.production:

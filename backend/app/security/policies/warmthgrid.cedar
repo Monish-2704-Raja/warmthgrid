@@ -28,7 +28,8 @@ permit (
     WarmthGrid::Action::"run_agents",
     WarmthGrid::Action::"cancel_agents",
     WarmthGrid::Action::"refresh_source",
-    WarmthGrid::Action::"view_audit"
+    WarmthGrid::Action::"view_audit",
+    WarmthGrid::Action::"view_operations"
   ],
   resource
 );

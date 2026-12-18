@@ -77,3 +77,15 @@ def shelter_occupancy(request: Request, svc: SourceService = Depends(sources)):
                      "reported_at": ln["night_reported_at"] if ln else None})
     return envelope(request, {"shelters": rows, "source": health, "report_updated_at": payload["report_updated_at"],
                               "dates": payload["dates"]})
+
+
+@router.get("/cloud/operations")
+def cloud_operations(request: Request, p: Principal = Depends(get_principal)):
+    """Recent S3/SNS calls and EventBridge-triggered runs, with where they went (LocalStack or AWS)."""
+    p.require(Role.COORDINATOR, action="view_operations")  # names buckets and topics: not for every viewer
+    cloud, consumer = request.app.state.cloud, request.app.state.events_consumer
+    return envelope(request, {
+        "environment": cloud.environment, "endpoint": cloud.endpoint or "aws", "bucket": cloud.bucket,
+        "topic": cloud.topic, "operations": list(cloud.records)[:50],
+        "eventbridge": None if consumer is None else {"rule": consumer.rule_name, "queue": consumer.queue_url,
+                                                      "runs": list(consumer.runs)[:20]}})

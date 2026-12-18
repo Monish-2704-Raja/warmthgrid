@@ -195,6 +195,14 @@ Resources:
               Effect: Allow
               Action: [lambda:InvokeFunction]
               Resource: !GetAtt WorkflowFunction.Arn
+            - Sid: ArchiveApprovedPlans
+              Effect: Allow
+              Action: [s3:PutObject]
+              Resource: !Sub ${SnapshotBucket.Arn}/plans/*
+            - Sid: DispatchNotices
+              Effect: Allow
+              Action: [sns:Publish]
+              Resource: !Ref AlertTopic
 
   ApiLogs:
     Type: AWS::Logs::LogGroup

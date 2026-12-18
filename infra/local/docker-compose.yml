@@ -8,5 +8,20 @@ services:
     volumes: ["ddb-data:/home/dynamodblocal/data"]
     user: root
     restart: unless-stopped
+
+  # LocalStack (AWS service emulator) for S3, SNS, SQS and EventBridge. Needs a LocalStack auth token in
+  # infra/local/.localstack.env (git-ignored; create it with save_localstack_token.sh). Start with:
+  #   docker compose -f infra/local/docker-compose.yml --profile localstack up -d localstack
+  # Everything here is EMULATED on this machine; nothing reaches real AWS.
+  localstack:
+    profiles: ["localstack"]
+    image: localstack/localstack-pro:2026.12.0
+    ports: ["127.0.0.1:4566:4566"]
+    env_file: [.localstack.env]
+    environment:
+      SERVICES: s3,sns,sqs,events
+      EAGER_SERVICE_LOADING: "1"
+      PERSISTENCE: "0"
+    restart: unless-stopped
 volumes:
   ddb-data:

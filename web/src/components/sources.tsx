@@ -4,7 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { Badge, Button, InlineError, Loading, Panel, ProvTag } from "@/components/ui/primitives";
 import { api, invalidate, useMutation, useResource, useRole } from "@/lib/api";
 import { ago } from "@/lib/format";
-import type { AlertsResponse, DelhiAlert, SourceHealth, SourceStatus } from "@/lib/types";
+import type { AlertsResponse, CloudOperations, DelhiAlert, ScheduledRun, SourceHealth, SourceStatus } from "@/lib/types";
 
 const statusTone: Record<SourceStatus, "ok" | "warn" | "crit" | "muted"> = {
   HEALTHY: "ok", DEGRADED: "warn", STALE: "warn", FAILING: "crit", DISABLED: "muted", NEVER_RUN: "muted",
@@ -116,6 +116,61 @@ export function AlertsPanel() {
           )}
           {live.length > 0 && <p className="mt-3 text-2xs text-fg-faint">{live.length} active now.</p>}
         </>
+      )}
+    </Panel>
+  );
+}
+
+const runLabel: Record<ScheduledRun["outcome"], string> = {
+  ok: "Refreshed", nothing_due: "Nothing due", ignored: "Ignored", failed: "Failed",
+};
+
+/** S3/SNS calls and EventBridge-triggered runs, exactly as recorded by the API. Coordinators and admins only. */
+export function CloudPanel() {
+  const { data, error } = useResource<CloudOperations>("/v1/cloud/operations");
+  const emulated = data?.endpoint !== "aws";
+  return (
+    <Panel title="AWS services"
+      description={data ? (emulated ? `Emulated by LocalStack at ${data.endpoint} on this machine. Nothing here is real AWS.` : "Calls to AWS from this deployment.") : undefined}>
+      {error ? <InlineError error={error} /> : !data ? <Loading rows={2} /> : !data.bucket && !data.topic && !data.eventbridge ? (
+        <p className="text-sm text-fg-muted">No S3 bucket, SNS topic or EventBridge schedule is configured for this server.</p>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <section aria-labelledby="eb-runs">
+            <h3 id="eb-runs" className="text-xs text-fg-muted">EventBridge schedule{data.eventbridge ? `: ${data.eventbridge.rule}` : ""}</h3>
+            {!data.eventbridge ? <p className="mt-2 text-sm text-fg-muted">Not connected on this server.</p>
+              : data.eventbridge.runs.length === 0 ? <p className="mt-2 text-sm text-fg-muted">No scheduled event received yet.</p> : (
+              <ul className="mt-2 space-y-2">
+                {data.eventbridge.runs.slice(0, 6).map((r) => (
+                  <li key={r.message_id} className="text-sm">
+                    <Badge tone={r.outcome === "ok" ? "ok" : r.outcome === "failed" ? "crit" : r.outcome === "ignored" ? "warn" : "muted"}>{runLabel[r.outcome]}</Badge>
+                    <span className="ml-2 text-fg-muted">{ago(r.received_at)}</span>
+                    <span className="block pt-0.5 text-2xs text-fg-faint">
+                      {r.outcome === "ok" && r.sources ? r.sources.map((x) => `${x.source} ${x.outcome}`).join(", ")
+                        : r.outcome === "nothing_due" ? "No source was due, so no snapshot or alert."
+                        : r.error ?? r.reason ?? ""}
+                      {r.dropped ? " Dropped after 3 attempts." : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section aria-labelledby="cloud-calls">
+            <h3 id="cloud-calls" className="text-xs text-fg-muted">S3 and SNS calls</h3>
+            {data.operations.length === 0 ? <p className="mt-2 text-sm text-fg-muted">None since this server started.</p> : (
+              <ul className="mt-2 space-y-2">
+                {data.operations.slice(0, 6).map((o) => (
+                  <li key={`${o.at}-${o.target}`} className="text-sm">
+                    <span className={o.ok ? "text-fg" : "text-amber"}>{o.service.toUpperCase()} {o.operation}</span>
+                    <span className="ml-2 text-fg-muted">{ago(o.at)}</span>
+                    <span className="block break-all pt-0.5 text-2xs text-fg-faint">{o.ok ? o.target.replace(/^arn:aws:sns:[^:]+:\d+:/, "topic ") : o.error}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
       )}
     </Panel>
   );
