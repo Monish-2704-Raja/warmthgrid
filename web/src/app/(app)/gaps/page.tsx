@@ -5,6 +5,7 @@ import { ArrowDownUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import { GapBars, PriorityBars } from "@/components/charts/charts";
 import { ExplainPanel, FieldReportButton, SiteDetail } from "@/components/ops";
+import { RequirementsPanel, SiteStatesPanel } from "@/components/resources";
 import { Badge, ErrorState, Loading, PageHeader, Panel, ProvTag, cx } from "@/components/ui/primitives";
 import { useResource } from "@/lib/api";
 import { fmt, hoursLabel, kindLabel, tierTone } from "@/lib/format";
@@ -29,6 +30,10 @@ export default function GapsPage() {
         actions={data && <FieldReportButton sites={data.items} defaultSite={sel ?? undefined} />} />
       {!data ? <Loading rows={8} /> : (
         <div className="space-y-4">
+          <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
+            <RequirementsPanel />
+            <SiteStatesPanel />
+          </div>
           <div className="grid gap-4 xl:grid-cols-2">
             <Panel title="People without blankets" description="Grey: expected people with a blanket. Amber: the gap.">
               <GapBars items={sites} />

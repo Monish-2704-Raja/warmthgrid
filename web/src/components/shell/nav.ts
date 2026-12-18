@@ -1,5 +1,5 @@
 import {
-  Activity, BarChart3, ClipboardCheck, ListChecks, Database, LayoutDashboard, Map, MessageSquare, Radar, Settings, ThermometerSnowflake,
+  Activity, BarChart3, Boxes, ClipboardCheck, ListChecks, Database, LayoutDashboard, Map, MessageSquare, Radar, Settings, ThermometerSnowflake,
 } from "lucide-react";
 
 export const NAV = [
@@ -7,6 +7,7 @@ export const NAV = [
   { href: "/weather", label: "Winter intelligence", icon: ThermometerSnowflake },
   { href: "/map", label: "Vulnerability map", icon: Map },
   { href: "/gaps", label: "Warmth gap radar", icon: Radar },
+  { href: "/inventory", label: "Inventory", icon: Boxes },
   { href: "/optimiser", label: "Allocation optimiser", icon: Activity },
   { href: "/impact", label: "Impact analysis", icon: BarChart3 },
   { href: "/command", label: "Agent command centre", icon: ListChecks },

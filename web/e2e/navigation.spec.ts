@@ -6,6 +6,7 @@ const PAGES = [
   ["Winter intelligence", "/weather", "Winter intelligence"],
   ["Vulnerability map", "/map", "Vulnerability map"],
   ["Warmth gap radar", "/gaps", "Warmth gap radar"],
+  ["Inventory", "/inventory", "Inventory"],
   ["Allocation optimiser", "/optimiser", "Allocation optimiser"],
   ["Impact analysis", "/impact", "Impact analysis"],
   ["Dispatch", "/dispatch", "Dispatch"],

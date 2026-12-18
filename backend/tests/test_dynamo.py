@@ -89,3 +89,33 @@ def test_auth_store_roundtrip(ddb):
     assert st.delete_user_sessions("USR-1") == 1 and st.get_session("h1") is None
     ddb.reset([], [])                       # operational reset never touches accounts
     assert st.get_user("USR-1").name == "B"
+
+
+def test_multi_resource_ledger_on_dynamodb(ddb):
+    """The full ledger lifecycle on the single-table design: migration, reserve, dispatch, receipt, conflicts."""
+    from app.config import Settings
+    from app.domain.models import Role
+    from app.domain.resources import DeliveryReceipt, MultiOptimisationRequest, stock_id
+    from app.engines.weather import WeatherService
+    from app.services.platform import Platform, Principal
+
+    pf = Platform(ddb, WeatherService(Settings(weather_offline=True)))
+    assert len([r for r in ddb.list_stock() if r.resource_id == "blankets"]) == 10
+    assert len(ddb.list_stock()) == 80 and len(ddb.list_issues()) == 5
+    assert pf.resources.ensure_ledger() == {"blanket_records_migrated": 0, "simulated_records_seeded": 0}
+    c = Principal("coord-1", Role.COORDINATOR)
+    run = pf.resources.optimise(c, MultiOptimisationRequest(resources=["blankets", "jackets"]))
+    assert ddb.get_multi_run(run.id).id == run.id
+    plan = pf.resources.create_plan(c, run.id)
+    plan = pf.approve(c, plan.id, plan.version, "ok")
+    assert sum(r.reserved for r in ddb.list_stock()) == sum(ln.quantity for ln in plan.lines)
+    plan = pf.issue(c, plan.id, plan.version)
+    ln = plan.lines[0]
+    plan = pf.resources.confirm(c, plan, ln.id, DeliveryReceipt(received_good=ln.quantity))
+    kinds = {m.kind for m in ddb.list_movements(500)}
+    assert {"MIGRATED", "RESERVE", "DISPATCH_OUT", "RECEIVE"} <= kinds
+    r = next(x for x in ddb.list_stock() if x.id == stock_id("S1", "mats"))
+    with pytest.raises(ConflictError):  # stale version is refused atomically
+        ddb.commit_ledger([(r.model_copy(update={"on_hand": 1}), r.version - 1)], [])
+    pf.reset_demo(Principal("admin", Role.ADMIN))
+    assert sum(r.reserved for r in ddb.list_stock()) == 0 and len(ddb.list_issues()) == 5

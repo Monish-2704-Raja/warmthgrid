@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./helpers";
 
-const PATHS = ["/", "/weather", "/map", "/gaps", "/optimiser", "/impact", "/dispatch", "/data-quality", "/messages", "/account", "/settings"];
+const PATHS = ["/", "/weather", "/map", "/gaps", "/inventory", "/optimiser", "/impact", "/dispatch", "/data-quality", "/messages", "/account", "/settings"];
 
 test.use({ viewport: { width: 375, height: 812 } });
 test.beforeEach(async ({ page }) => signIn(page, "coordinator"));

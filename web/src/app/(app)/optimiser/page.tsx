@@ -8,6 +8,7 @@ import { useMemo, useState } from "react";
 import { OpsMap } from "@/components/map/OpsMap";
 import { DemandEvaluationPanel, ExperimentPanel } from "@/components/experiments";
 import { ExplainPanel } from "@/components/ops";
+import { MultiOptimiserPanel } from "@/components/resources";
 import { Badge, Button, EmptyState, ErrorState, InlineError, Loading, PageHeader, Panel, Stat } from "@/components/ui/primitives";
 import { api, useMutation, useResource, useRole } from "@/lib/api";
 import { ago, fmt } from "@/lib/format";
@@ -52,6 +53,8 @@ export default function OptimiserPage() {
         lede="A mixed-integer linear programme decides how many blankets move from each source to each site. It runs without the AI agent and every result is checked against the constraints."
         actions={<Button variant="primary" onClick={() => solve.run()} pending={solve.pending} disabled={!canRun} title={canRun ? undefined : "Only a coordinator can run the optimiser"}><Cpu aria-hidden className="size-4" />{r ? "Re-run optimiser" : "Run optimiser"}</Button>} />
 
+      <MultiOptimiserPanel />
+      <h2 className="mt-8 mb-3 text-base font-semibold">Blanket-only allocation (original model)</h2>
       <div className="grid gap-4 xl:grid-cols-3">
         <Panel title="Inputs for this run" description={`Scenario: ${as.data?.scenario === "LIVE" ? "live forecast" : `simulated ${as.data?.scenario ?? ""}`}`}>
           {!as.data ? <Loading /> : (

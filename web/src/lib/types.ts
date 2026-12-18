@@ -175,8 +175,13 @@ export interface DispatchLine {
   destination_name: string;
   quantity: number;
   distance_km: number;
-  status: "PENDING" | "IN_TRANSIT" | "DELIVERED" | "CANCELLED";
+  status: "PENDING" | "IN_TRANSIT" | "DELIVERED" | "SHORT" | "FAILED" | "CANCELLED";
+  resource_id: string;
+  load_units: number | null;
   delivered_quantity: number | null;
+  received_damaged: number | null;
+  reconciled: { outcome: "RETURNED" | "LOST"; quantity: number; by: string; at: string; note: string }[];
+  discrepancy: string | null;
   delivered_at: string | null;
   confirmed_by: string | null;
   instruction: string | null;
@@ -195,6 +200,7 @@ export interface Plan {
   lines: DispatchLine[];
   summary: string | null;
   version: number;
+  ledger: boolean;
 }
 
 export interface AuditEvent { id: string; at: string; actor: string; role: string; action: string; entity: string; entity_id: string; detail: Record<string, unknown> }
@@ -319,4 +325,55 @@ export interface DelhiAlert {
 }
 export interface AlertsResponse {
   alerts: DelhiAlert[]; source: SourceHealth; checked_feed_items: number | null; unchecked_items: number | null;
+}
+
+// ----------------------------------------------------------------- multi-resource
+export type ResourceClass = "REUSABLE" | "ISSUED";
+export type ShortageState = "CRITICAL_SHORTAGE" | "MODERATE_SHORTAGE" | "ADEQUATE" | "SURPLUS" | "UNKNOWN" | "STALE";
+export interface ResourceDef {
+  id: string; name: string; category: string; unit: string; resource_class: ResourceClass; description: string;
+  suitability: string; sizes: string[]; issue_policy: string; per_person: number; eligible_share: Record<string, number>;
+  load_units: number; config_note: string;
+}
+export interface Catalogue { resources: ResourceDef[]; severity_factor: Record<string, Record<string, number>>;
+  weather_rules: { id: string; resources: string[]; field: string; op: string; threshold: number; factor: number; applies: string; reason: string }[];
+  label: string }
+export interface ResourceRequirement {
+  location_id: string; location_name: string; kind: "shelter" | "street" | "depot"; resource_id: string; resource_class: ResourceClass;
+  planning_date: string; expected_people: number | null; eligible_people: number | null; target: number | null; reserve: number;
+  issued_in_window: number; remaining_requirement: number | null; on_hand: number | null; usable: number | null; reserved: number;
+  quarantined: number; incoming_confirmed: number; in_transit_inbound: number; projected_supply: number | null;
+  net_shortage: number | null; surplus: number; surplus_eligible: boolean; surplus_block_reason: string | null;
+  stock_provenance: Provenance; stock_age_hours: number | null; state: ShortageState; explanation: string;
+  weather_adjustments: string[]; data_complete: boolean; low: number | null; high: number | null; simulated: boolean;
+}
+export interface SiteResourceSummary { location_id: string; location_name: string; kind: string; state: ShortageState; explanation: string;
+  critical_resources: string[]; unknown_resources: string[] }
+export interface RequirementsView { planning_date: string; weather: Record<string, unknown>; settings: Record<string, number>; label: string;
+  requirements: ResourceRequirement[]; sites: SiteResourceSummary[]; simulated: boolean }
+export interface ResourceOverviewRow { resource_id: string; name: string; class: ResourceClass; usable_stock: number; requirement: number;
+  net_shortage: number; eligible_surplus: number; blocked_surplus: number; critical_sites: number; unknown_or_stale_sites: number;
+  pending: number; approved: number; in_transit: number; received: number; damaged: number; open: number }
+export interface ResourceOverview { resources: ResourceOverviewRow[]; discrepancies: number; sites_by_state: Record<ShortageState, number>; label: string; simulated: boolean }
+export interface InventoryRow {
+  id: string; location_id: string; location_name: string; resource_id: string; size: string; on_hand: number; reserved: number;
+  quarantined: number; incoming_confirmed: number; incoming_eta: string | null; usable: number; legacy_reserved: number;
+  in_transit_inbound: number; provenance: Provenance; age_hours: number | null; available_for_allocation: boolean;
+  verified: boolean; counted_at: string | null; source: string; simulated: boolean; version: number;
+}
+export interface StockMovement { id: string; at: string; kind: string; location_id: string; resource_id: string; size: string; quantity: number;
+  on_hand_after: number | null; reserved_after: number | null; quarantined_after: number | null; plan_id: string | null; line_id: string | null;
+  actor: string; note: string | null; simulated: boolean }
+export interface MultiLine { source_id: string; destination_id: string; resource_id: string; quantity: number; distance_km: number;
+  load_units: number; demand_addressed: number; priority: string; fairness: string; reason: string; compromise: string | null }
+export interface ResourceMetrics { resource_id: string; demand: number; supply: number; fulfilled: number; unmet: number; coverage_pct: number;
+  item_km: number; load_km: number; utilisation_pct: number; fairness_jain: number; critical_sites_total: number; critical_sites_unresolved: number }
+export interface MultiStrategy { strategy: "nearest" | "proportional" | "optimised"; label: string; lines: MultiLine[]; by_resource: ResourceMetrics[]; routes: number; load_km: number }
+export interface MultiRun {
+  id: string; created_at: string; created_by: string; scenario_id: string; planning_date: string; resources: string[]; solver: string;
+  solver_status: string; stages: { stage: number | string; objective: string; status: string; optimal: boolean; ms?: number; note?: string }[];
+  fallback_used: boolean; fallback_reason: string | null; fairness_relaxed: { destination: string; resource: string; floor: number; relaxed_to: number; reason: string }[];
+  limiting_constraints: string[]; runtime_ms: number; formulation: Record<string, unknown>; inputs_digest: string; optimised: MultiStrategy;
+  baselines: Record<"nearest" | "proportional", MultiStrategy>; excluded_sources: { id: string; name: string; resource: string; surplus: number; reason: string | null }[];
+  excluded_destinations: { id: string; name: string; resource: string; reason: string }[]; demand_level: "low" | "base" | "high"; simulated: boolean;
 }

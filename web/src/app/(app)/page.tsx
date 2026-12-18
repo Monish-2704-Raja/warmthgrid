@@ -6,6 +6,7 @@ import { useState } from "react";
 import { TempRibbon } from "@/components/charts/charts";
 import { OpsMap } from "@/components/map/OpsMap";
 import { ExplainPanel, SiteDetail } from "@/components/ops";
+import { ResourceOverviewPanel } from "@/components/resources";
 import { Badge, ErrorState, Loading, PageHeader, Panel, Stat, cx } from "@/components/ui/primitives";
 import { useResource } from "@/lib/api";
 import { fmt, severityTone, tierTone } from "@/lib/format";
@@ -62,6 +63,8 @@ export default function OverviewPage() {
           ) : <Loading rows={6} />}
         </Panel>
       </div>
+
+      <div className="mt-4"><ResourceOverviewPanel /></div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
         <Panel className="xl:col-span-2" title="Where the gaps are" description="Select a site for its score breakdown." bodyClassName="p-0 sm:p-4">
