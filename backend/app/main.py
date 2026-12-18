@@ -32,6 +32,7 @@ from app.services.metrics import Metrics
 from app.services.auth_store import AuthStore, DynamoAuthStore, MemoryAuthStore
 from app.services.messaging import DynamoMessageStore, MemoryMessageStore, MessageStore, MessagingService, SlowDown
 from app.services.cloud import CloudOutputs, EventBridgeQueueConsumer, scheduled_run
+from app.api.resource_routes import router as resource_router
 from app.services.platform import ForbiddenError, Platform, ValidationFailed
 from app.services.repository import ConflictError, DynamoRepository, MemoryRepository, NotFoundError, Repository
 
@@ -278,6 +279,7 @@ def create_app(settings: Settings | None = None, repo: Repository | None = None,
 
     app.include_router(auth_router)
     app.include_router(message_router)
+    app.include_router(resource_router)  # before the generic /dispatches/{plan_id}/{action} route
     app.include_router(router)
     app.include_router(source_router)
     return app

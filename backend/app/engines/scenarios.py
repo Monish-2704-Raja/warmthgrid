@@ -22,6 +22,7 @@ class Scenario(BaseModel):
     stock_multipliers: dict[str, float] = {}
     offline_locations: list[str] = []
     headcount_multiplier: float = 1.0
+    incoming_delayed: bool = False  # confirmed supplier deliveries slip beyond the planning horizon
     real_data: bool = False  # True only for REAL: real locations and records, never simulated ones
 
 
@@ -53,6 +54,26 @@ SCENARIOS: dict[str, Scenario] = {
         description="Cold night (5 °C). Karol Bagh warehouse inaccessible; Lajpat Nagar stock halved after water damage.",
         simulated_weather=True, tonight_min_c=5.0, today_max_c=16.0, wind_kmh=10.0, humidity_pct=82,
         stock_multipliers={"D2": 0.5}, offline_locations=["D1"],
+    ),
+    "D": Scenario(
+        id="D", name="Sudden population increase",
+        description="Cold night (5 °C). An eviction drive and the cold push 35% more people to every site tonight.",
+        simulated_weather=True, tonight_min_c=5.0, today_max_c=15.0, wind_kmh=9.0, humidity_pct=80,
+        headcount_multiplier=1.35,
+    ),
+    "E": Scenario(
+        id="E", name="Delayed incoming stock",
+        description="Cold night (5 °C). Every confirmed supplier delivery slips beyond the 24 h planning horizon, so "
+                    "shelters waiting for jackets and mats cannot count on them.",
+        simulated_weather=True, tonight_min_c=5.0, today_max_c=16.0, wind_kmh=10.0, humidity_pct=82,
+        incoming_delayed=True,
+    ),
+    "F": Scenario(
+        id="F", name="Warehouse stock loss",
+        description="Cold, windy night (4 °C, 16 km/h). A roof collapse at the Karol Bagh warehouse destroys 60% of "
+                    "its usable stock of every resource.",
+        simulated_weather=True, tonight_min_c=4.0, today_max_c=14.0, wind_kmh=16.0, humidity_pct=85,
+        stock_multipliers={"D1": 0.4},
     ),
 }
 

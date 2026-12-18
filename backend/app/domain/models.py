@@ -108,6 +108,12 @@ class OperationalSettings(BaseModel):
     demand_high: float = Field(default=1.20, ge=1.0, le=2.0)
     # An approval is a decision about tonight's stock and weather; it lapses if not dispatched in time.
     approval_valid_hours: float = Field(default=6.0, gt=0, le=48)
+    # ---- multi-resource planning (PLANNING ASSUMPTIONS — NOT AN OFFICIAL STANDARD)
+    issue_window_days: int = Field(default=7, ge=1, le=60)  # one window for every ISSUED resource
+    critical_shortage_ratio: float = Field(default=0.5, gt=0, le=1)  # net shortage / target at or above → CRITICAL
+    vehicle_capacity_units: float = Field(default=400.0, gt=0, le=5000)  # one trip, in blanket-equivalent load units
+    source_dispatch_capacity_units: float = Field(default=1200.0, gt=0, le=50000)  # per source per planning cycle
+    incoming_horizon_hours: float = Field(default=24.0, gt=0, le=168)  # confirmed incoming counted inside this
 
 
 # ---------------------------------------------------------------- weather
@@ -270,8 +276,13 @@ class DispatchLine(BaseModel):
     destination_name: str
     quantity: int
     distance_km: float
-    status: Literal["PENDING", "IN_TRANSIT", "DELIVERED", "CANCELLED"] = "PENDING"
-    delivered_quantity: int | None = None
+    status: Literal["PENDING", "IN_TRANSIT", "DELIVERED", "SHORT", "FAILED", "CANCELLED"] = "PENDING"
+    resource_id: str = "blankets"
+    load_units: float | None = None
+    delivered_quantity: int | None = None  # received in usable condition
+    received_damaged: int | None = None  # received but quarantined at the destination
+    reconciled: list[dict] = Field(default_factory=list)  # explicit RETURNED / LOST closures of missing items
+    discrepancy: str | None = None
     delivered_at: datetime | None = None
     confirmed_by: str | None = None
     instruction: str | None = None
@@ -291,6 +302,9 @@ class DispatchPlan(BaseModel):
     summary: str | None = None
     version: int = 1
     simulated: bool = True
+    # True for multi-resource plans: stock is reserved on approval and leaves the source on dispatch (ledger).
+    # False for legacy blanket plans, whose stock moves at delivery confirmation (kept for compatibility).
+    ledger: bool = False
 
 
 class DispatchCreate(BaseModel):
@@ -302,7 +316,8 @@ class ReviewAction(BaseModel):
 
 
 class DeliveryConfirm(BaseModel):
-    delivered_quantity: int = Field(ge=0, le=20000)
+    delivered_quantity: int = Field(ge=0, le=20000)  # received in usable condition
+    received_damaged: int = Field(default=0, ge=0, le=20000)  # multi-resource plans only: quarantined on receipt
     note: str | None = Field(default=None, max_length=500)
 
 

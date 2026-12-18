@@ -68,6 +68,10 @@ class Platform:
         self.repo, self.weather = repo, weather
         self.sources = None  # SourceService, attached by the app; agents read its health and alerts only
         self.listeners: list = []   # called with each AuditEvent (e.g. messaging system posts)
+        from app.services.resources import ResourceService
+
+        self.resources = ResourceService(self)
+        self.resources.ensure_ledger()  # idempotent blanket migration + simulated multi-resource stock
 
     # ------------------------------------------------------------------ audit
     def audit(self, p: Principal, action: str, entity: str, entity_id: str, **detail) -> None:
@@ -224,8 +228,19 @@ class Platform:
         loc = self.location(loc_id)
         if loc.kind == LocationKind.STREET:
             raise ValidationFailed("Street sites have no managed stock; submit a field observation")
-        new = self.repo.put_location(loc.model_copy(update={"stock": stock, "stock_verified": True,
-                                                            "stock_counted_at": _now()}), version)
+        from app.services.resources import legacy_stock_sync
+
+        if loc.version != version:
+            raise ConflictError(f"location {loc_id} was modified concurrently")
+        now = _now()
+        upd, mv = legacy_stock_sync(self.repo, loc, stock, p.user_id, "COUNT", now)
+        new = loc.model_copy(update={"stock": stock, "stock_verified": True, "stock_counted_at": now})
+        if upd is not None:
+            rec = upd[0].model_copy(update={"verified": True, "counted_at": now})
+            self.repo.commit_ledger([(rec, upd[1])], [mv], locations=[(new, version)])
+            new = self.repo.get_location(loc_id)
+        else:
+            new = self.repo.put_location(new, version)
         self.audit(p, "inventory.counted", "location", loc_id, before=loc.stock, after=stock)
         return new
 
@@ -457,7 +472,12 @@ class Platform:
     def approve(self, p: Principal, plan_id: str, version: int, note: str | None) -> DispatchPlan:
         p.require(Role.COORDINATOR, action="approve_dispatch")
         plan = self.repo.get_plan(plan_id)
+        if plan.ledger:
+            return self.resources.approve(p, plan, version, note)
         reserved = self._reserved(exclude_plan=plan_id)
+        for r in self.repo.list_stock():  # blankets reserved by multi-resource plans are not available either
+            if r.resource_id == "blankets" and r.reserved:
+                reserved[r.location_id] = reserved.get(r.location_id, 0) + r.reserved
         locs = {x.id: x for x in self.repo.list_locations()}
         need: dict[str, int] = {}
         for ln in plan.lines:
@@ -483,6 +503,8 @@ class Platform:
     def issue(self, p: Principal, plan_id: str, version: int) -> DispatchPlan:
         p.require(Role.COORDINATOR, action="issue_dispatch")
         plan = self.repo.get_plan(plan_id)
+        if plan.ledger:
+            return self.resources.issue(p, plan, version)
         if self._approval_expired(plan):
             self.audit(p, "dispatch.approval_expired", "dispatch", plan_id, reviewed_at=plan.reviewed_at.isoformat())
             raise ConflictError(f"the approval from {plan.reviewed_at:%d %b %H:%M} UTC has lapsed "
@@ -500,6 +522,9 @@ class Platform:
 
     def cancel(self, p: Principal, plan_id: str, version: int, note: str | None) -> DispatchPlan:
         p.require(Role.COORDINATOR, action="cancel_dispatch")
+        plan = self.repo.get_plan(plan_id)
+        if plan.ledger:
+            return self.resources.cancel(p, plan, version, note)
 
         def mutate(pl: DispatchPlan):
             return {"lines": [ln if ln.status == "DELIVERED" else ln.model_copy(update={"status": "CANCELLED"})
@@ -512,6 +537,11 @@ class Platform:
     def confirm_delivery(self, p: Principal, plan_id: str, line_id: str, body: DeliveryConfirm) -> DispatchPlan:
         p.require(Role.FIELD, Role.COORDINATOR, action="confirm_delivery")
         plan = self.repo.get_plan(plan_id)
+        if plan.ledger:
+            from app.domain.resources import DeliveryReceipt
+
+            return self.resources.confirm(p, plan, line_id, DeliveryReceipt(
+                received_good=body.delivered_quantity, received_damaged=body.received_damaged or 0, note=body.note))
         if plan.status not in {DispatchStatus.DISPATCHED, DispatchStatus.PARTIALLY_DELIVERED}:
             raise ConflictError(f"plan is {plan.status.value}; deliveries can only be confirmed after dispatch")
         line = next((ln for ln in plan.lines if ln.id == line_id), None)
@@ -521,6 +551,8 @@ class Platform:
             raise ConflictError("delivery already confirmed for this line (duplicate delivery protection)")
         if line.status != "IN_TRANSIT":
             raise ConflictError(f"line is {line.status}")
+        if body.received_damaged:
+            raise ValidationFailed("damaged-on-receipt is recorded only on multi-resource plans")
         if body.delivered_quantity > line.quantity:
             raise ValidationFailed(f"delivered quantity {body.delivered_quantity} exceeds dispatched {line.quantity}")
         src = self.repo.get_location(line.source_id)
@@ -533,10 +565,16 @@ class Platform:
         done = all(ln.status in ("DELIVERED", "CANCELLED") for ln in new_lines)
         new_plan = plan.model_copy(update={"lines": new_lines, "status": DispatchStatus.COMPLETED if done
                                            else DispatchStatus.PARTIALLY_DELIVERED})
-        self.repo.commit_delivery(new_plan, plan.version, [
-            (src.model_copy(update={"stock": src.stock - q}), src.version),
-            (dst.model_copy(update={"stock": dst.stock + q}), dst.version),
-        ])
+        from app.services.resources import legacy_stock_sync
+
+        now = _now()
+        new_src = src.model_copy(update={"stock": src.stock - q})
+        new_dst = dst.model_copy(update={"stock": dst.stock + q})
+        ledger = [legacy_stock_sync(self.repo, new_src, new_src.stock, p.user_id, "DISPATCH_OUT", now, plan_id, line_id),
+                  legacy_stock_sync(self.repo, new_dst, new_dst.stock, p.user_id, "RECEIVE", now, plan_id, line_id)]
+        self.repo.commit_ledger([u for u, _ in ledger if u is not None], [m for _, m in ledger if m is not None],
+                                plan=(new_plan, plan.version),
+                                locations=[(new_src, src.version), (new_dst, dst.version)])
         self.audit(p, "delivery.confirmed", "dispatch", plan_id, line_id=line_id, quantity=q,
                    dispatched=line.quantity, source=src.id, source_stock_after=src.stock - q,
                    destination=dst.id, destination_stock_after=dst.stock + q, note=body.note)
@@ -557,4 +595,5 @@ class Platform:
             self.repo.put_run(r)
         for x in real_plans:  # versions restart at 1; any open edit gets a conflict and reloads
             self.repo.put_plan(x, None)
+        self.resources.reset_simulated()  # simulated multi-resource stock back to the seed; movements are kept
         self.audit(p, "demo.reset", "system", "seed")

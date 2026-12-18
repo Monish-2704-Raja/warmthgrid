@@ -92,7 +92,8 @@ def normalise(payload: dict, settings: Settings, now: datetime) -> WeatherSnapsh
     night_wind = max((r["wind_kmh"] or 0) for r in rows[:25]) if rows else cur.get("wind_speed_10m")
     daily_rows = [
         {"date": d, "min_c": daily["temperature_2m_min"][i], "max_c": daily["temperature_2m_max"][i],
-         "weather_code": (daily.get("weather_code") or [None] * len(daily["time"]))[i]}
+         "weather_code": (daily.get("weather_code") or [None] * len(daily["time"]))[i],
+         "precipitation_mm": (daily.get("precipitation_sum") or [None] * len(daily["time"]))[i]}
         for i, d in enumerate(daily["time"])
     ]
     code = cur.get("weather_code")
@@ -146,7 +147,7 @@ class WeatherService:
             "latitude": self.settings.weather_lat, "longitude": self.settings.weather_lon,
             "current": "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code",
             "hourly": "temperature_2m,apparent_temperature,wind_speed_10m",
-            "daily": "temperature_2m_min,temperature_2m_max,weather_code",
+            "daily": "temperature_2m_min,temperature_2m_max,weather_code,precipitation_sum",
             "timezone": "Asia/Kolkata", "forecast_days": 3,
         }
         client = self.client or httpx.Client(timeout=self.settings.weather_timeout_s)

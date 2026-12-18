@@ -76,3 +76,52 @@ def build_seed(now: datetime | None = None) -> tuple[list[Location], list[Observ
         for (loc, h, b, age, v, rep) in _OBSERVATIONS
     ]
     return locations, observations
+
+
+# ---------------------------------------------------------------- multi-resource stock (simulated)
+# Blankets are not listed: they are migrated from each location's existing blanket stock (``Location.stock``).
+# Columns: mats, jackets, thermals, socks, caps, gloves, shawls. Verification and count age follow the location's
+# blanket count, so a stale or unverified site is stale or unverified for every resource.
+_RES = ["mats", "jackets", "thermals", "socks", "caps", "gloves", "shawls"]
+_RESOURCE_STOCK: dict[str, tuple[int, ...]] = {
+    "S1": (60, 30, 40, 50, 30, 20, 25),
+    "S2": (40, 5, 10, 20, 10, 5, 10),
+    "S3": (50, 20, 25, 40, 20, 15, 20),
+    "S4": (90, 15, 20, 30, 15, 10, 15),
+    "S5": (50, 30, 30, 50, 25, 20, 20),
+    "S6": (20, 0, 5, 10, 5, 0, 5),
+    "S7": (40, 10, 15, 30, 10, 10, 10),
+    "D1": (150, 120, 150, 400, 200, 150, 120),
+    "D2": (60, 40, 60, 200, 80, 60, 40),
+    "D3": (30, 30, 40, 100, 50, 40, 30),
+}
+# (location, resource): quarantined (damaged) items included in on_hand
+_QUARANTINED = {("D2", "jackets"): 10, ("D1", "mats"): 20}
+# (location, resource): (quantity, eta hours) confirmed supplier deliveries to shelters
+_INCOMING = {("S2", "jackets"): (20, 6), ("S6", "mats"): (30, 8), ("S6", "jackets"): (15, 10)}
+# (location, resource, quantity, hours ago) aggregate items already handed out
+_ISSUES = [("S1", "jackets", 10, 48), ("T1", "jackets", 12, 24), ("T3", "socks", 20, 30), ("T1", "caps", 10, 20),
+           ("T3", "jackets", 15, 200)]  # the last one is outside the 7-day window and must not count
+
+
+def build_resource_seed(locations: list[Location], now: datetime | None = None):
+    from app.domain.resources import IssueRecord, StockRecord, stock_id
+
+    now = now or datetime.now(timezone.utc)
+    locs = {x.id: x for x in locations}
+    records = []
+    for lid, row in _RESOURCE_STOCK.items():
+        loc = locs.get(lid)
+        if loc is None:
+            continue
+        for rid, qty in zip(_RES, row):
+            inc = _INCOMING.get((lid, rid))
+            records.append(StockRecord(
+                id=stock_id(lid, rid), location_id=lid, resource_id=rid, on_hand=qty,
+                quarantined=_QUARANTINED.get((lid, rid), 0), incoming_confirmed=inc[0] if inc else 0,
+                incoming_eta=now + timedelta(hours=inc[1]) if inc else None, verified=loc.stock_verified,
+                counted_at=loc.stock_counted_at, source="SIMULATED pilot dataset", simulated=True))
+    issues = [IssueRecord(id=f"ISS-SEED-{lid}-{rid}-{i}", location_id=lid, resource_id=rid, quantity=q,
+                          issued_at=now - timedelta(hours=h), recorded_by="sim-volunteer", simulated=True)
+              for i, (lid, rid, q, h) in enumerate(_ISSUES) if lid in locs]
+    return records, issues

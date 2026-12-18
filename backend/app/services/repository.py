@@ -22,6 +22,7 @@ from app.domain.agent_models import AgentEvent, Workflow
 from app.domain.models import (
     AuditEvent, DemandEstimate, DispatchPlan, Location, Observation, OperationalSettings, OptimisationRun,
 )
+from app.domain.resources import IssueRecord, MultiOptimisationRun, StockMovement, StockRecord
 
 
 class ConflictError(Exception):
@@ -117,6 +118,29 @@ class Repository(ABC):
     @abstractmethod
     def reset(self, locations: list[Location], observations: list[Observation]) -> None: ...
 
+    # -- multi-resource ledger. Stock records are version-checked; movements and issues are write-once.
+    @abstractmethod
+    def list_stock(self) -> list[StockRecord]: ...
+    @abstractmethod
+    def list_movements(self, limit: int = 500) -> list[StockMovement]: ...
+    @abstractmethod
+    def list_issues(self) -> list[IssueRecord]: ...
+    @abstractmethod
+    def commit_ledger(self, stocks: list[tuple[StockRecord, int | None]], movements: list[StockMovement],
+                      issues: list[IssueRecord] | None = None, plan: tuple[DispatchPlan, int | None] | None = None,
+                      locations: list[tuple[Location, int]] | None = None) -> None:
+        """All-or-nothing: stock records (expected version, None = must not exist), new movements and issues,
+        an optional plan write and optional location writes (the legacy blanket mirror)."""
+    @abstractmethod
+    def replace_stock(self, records: list[StockRecord], issues: list[IssueRecord], simulated: bool) -> None:
+        """Demo reset only: replace the simulated (or real) stock records and issues. Movements are kept."""
+    @abstractmethod
+    def put_multi_run(self, run: MultiOptimisationRun) -> None: ...
+    @abstractmethod
+    def get_multi_run(self, run_id: str) -> MultiOptimisationRun: ...
+    @abstractmethod
+    def list_multi_runs(self) -> list[MultiOptimisationRun]: ...
+
 
 # ======================================================================= memory
 class MemoryRepository(Repository):
@@ -136,6 +160,10 @@ class MemoryRepository(Repository):
         self.source_refreshes: dict[str, list[SourceRefresh]] = {}
         self.source_states: dict[str, SourceState] = {}
         self.demand_estimates: list[DemandEstimate] = []
+        self.stock: dict[str, StockRecord] = {}
+        self.movements: list[StockMovement] = []
+        self.issues: dict[str, IssueRecord] = {}
+        self.multi_runs: dict[str, MultiOptimisationRun] = {}
         if state_file and os.path.exists(state_file):
             self._load()
 
@@ -156,6 +184,10 @@ class MemoryRepository(Repository):
             "source_refreshes": {k: [r.model_dump(mode="json") for r in v] for k, v in self.source_refreshes.items()},
             "source_states": {k: v.model_dump(mode="json") for k, v in self.source_states.items()},
             "demand_estimates": [x.model_dump(mode="json") for x in self.demand_estimates],
+            "stock": [x.model_dump(mode="json") for x in self.stock.values()],
+            "movements": [x.model_dump(mode="json") for x in self.movements],
+            "issues": [x.model_dump(mode="json") for x in self.issues.values()],
+            "multi_runs": [x.model_dump(mode="json") for x in self.multi_runs.values()],
         }
         tmp = self._file + ".tmp"
         with open(tmp, "w") as f:
@@ -177,6 +209,10 @@ class MemoryRepository(Repository):
         self.source_refreshes = {k: [SourceRefresh(**r) for r in v] for k, v in doc.get("source_refreshes", {}).items()}
         self.source_states = {k: SourceState(**v) for k, v in doc.get("source_states", {}).items()}
         self.demand_estimates = [DemandEstimate(**x) for x in doc.get("demand_estimates", [])]
+        self.stock = {x["id"]: StockRecord(**x) for x in doc.get("stock", [])}
+        self.movements = [StockMovement(**x) for x in doc.get("movements", [])]
+        self.issues = {x["id"]: IssueRecord(**x) for x in doc.get("issues", [])}
+        self.multi_runs = {x["id"]: MultiOptimisationRun(**x) for x in doc.get("multi_runs", [])}
 
     def is_empty(self) -> bool:
         return not self.locations
@@ -395,6 +431,78 @@ class MemoryRepository(Repository):
             # audit history is append-only and survives a data reset
             self._save()
 
+    # -- multi-resource ledger
+    def list_stock(self):
+        with self._lock:
+            return [x.model_copy(deep=True) for x in self.stock.values()]
+
+    def list_movements(self, limit=500):
+        with self._lock:
+            return sorted(self.movements, key=lambda m: m.at, reverse=True)[:limit]
+
+    def list_issues(self):
+        with self._lock:
+            return sorted(self.issues.values(), key=lambda x: x.issued_at, reverse=True)
+
+    def commit_ledger(self, stocks, movements, issues=None, plan=None, locations=None):
+        with self._lock:  # validate everything first, then apply: all-or-nothing
+            for rec, v in stocks:
+                cur = self.stock.get(rec.id)
+                if v is None and cur is not None:
+                    raise ConflictError(f"stock record {rec.id} already exists")
+                if v is not None and (cur is None or cur.version != v):
+                    raise ConflictError(f"stock record {rec.id} was modified concurrently")
+            ids = {m.id for m in self.movements}
+            if any(m.id in ids for m in movements):
+                raise ConflictError("movement already recorded")
+            if any(x.id in self.issues for x in (issues or [])):
+                raise ConflictError("issue already recorded")
+            if plan is not None:
+                pl, pv = plan
+                cur = self.plans.get(pl.id)
+                if (pv is None and cur is not None) or (pv is not None and (cur is None or cur.version != pv)):
+                    raise ConflictError(f"plan {pl.id} was modified concurrently")
+            for loc, v in locations or []:
+                self._check_loc(loc, v)
+            for rec, v in stocks:
+                self.stock[rec.id] = rec.model_copy(update={"version": (v or 0) + 1})
+            self.movements.extend(movements)
+            del self.movements[:-20000]
+            for x in issues or []:
+                self.issues[x.id] = x
+            if plan is not None:
+                pl, pv = plan
+                self.plans[pl.id] = pl.model_copy(update={"version": (pv or 0) + 1})
+            for loc, v in locations or []:
+                self.locations[loc.id] = loc.model_copy(update={"version": v + 1})
+            self._save()
+
+    def replace_stock(self, records, issues, simulated):
+        with self._lock:
+            self.stock = {k: v for k, v in self.stock.items() if v.simulated != simulated}
+            self.stock.update({r.id: r for r in records})
+            self.issues = {k: v for k, v in self.issues.items() if v.simulated != simulated}
+            self.issues.update({x.id: x for x in issues})
+            self._save()
+
+    def put_multi_run(self, run):
+        with self._lock:
+            self.multi_runs[run.id] = run
+            if len(self.multi_runs) > 100:
+                for k in sorted(self.multi_runs, key=lambda k: self.multi_runs[k].created_at)[:-100]:
+                    del self.multi_runs[k]
+            self._save()
+
+    def get_multi_run(self, run_id):
+        with self._lock:
+            if run_id not in self.multi_runs:
+                raise NotFoundError(f"multi-resource run {run_id} not found")
+            return self.multi_runs[run_id]
+
+    def list_multi_runs(self):
+        with self._lock:
+            return sorted(self.multi_runs.values(), key=lambda r: r.created_at, reverse=True)
+
 
 # ======================================================================= dynamodb
 class DynamoRepository(Repository):
@@ -411,6 +519,10 @@ class DynamoRepository(Repository):
     SRC#<source>  <ts>#<refresh_id>    SourceRefresh       (append-only, write-once)
     SRCSTATE      <source>             SourceState         (last good payload + failure count)
     AUDIT#<date>  <ts>#<event_id>      AuditEvent          (append-only)
+    STOCK         <stock_id>           StockRecord         (version-conditional; one per site, resource, size)
+    MOV           <ts>#<movement_id>   StockMovement       (append-only, write-once)
+    ISSUE         <ts>#<issue_id>      IssueRecord         (aggregate counts, write-once)
+    MRUN          <run_id>             MultiOptimisationRun
     IDEM          <key>                idempotency record  (TTL attribute ``expires``)
     """
 
@@ -627,3 +739,74 @@ class DynamoRepository(Repository):
             self._put("LOC", loc.id, loc.model_dump(mode="json"), loc.version)
         for o in observations:
             self.put_observation(o)
+
+    # -- multi-resource ledger (STOCK / MOV / ISSUE / MRUN)
+    def list_stock(self):
+        return [StockRecord(**d) for d in self._query("STOCK")]
+
+    def list_movements(self, limit=500):
+        return [StockMovement(**d) for d in self._query("MOV", forward=False, limit=limit)][:limit]
+
+    def list_issues(self):
+        return [IssueRecord(**d) for d in self._query("ISSUE", forward=False)]
+
+    def _cond_put(self, pk, sk, body, version, expected):
+        item = {"TableName": self.table, "Item": self._item(pk, sk, body, version)}
+        if expected is None:
+            item["ConditionExpression"] = "attribute_not_exists(PK)"
+        else:
+            item["ConditionExpression"] = "version = :v"
+            item["ExpressionAttributeValues"] = {":v": {"N": str(expected)}}
+        return {"Put": item}
+
+    def commit_ledger(self, stocks, movements, issues=None, plan=None, locations=None):
+        items = []
+        for rec, v in stocks:
+            new = rec.model_copy(update={"version": (v or 0) + 1})
+            items.append(self._cond_put("STOCK", rec.id, new.model_dump(mode="json"), new.version, v))
+        for m in movements:
+            items.append(self._cond_put("MOV", f"{m.at.isoformat()}#{m.id}", m.model_dump(mode="json"), None, None))
+        for x in issues or []:
+            items.append(self._cond_put("ISSUE", f"{x.issued_at.isoformat()}#{x.id}", x.model_dump(mode="json"),
+                                        None, None))
+        if plan is not None:
+            pl, pv = plan
+            new = pl.model_copy(update={"version": (pv or 0) + 1})
+            items.append(self._cond_put("PLAN", pl.id, new.model_dump(mode="json"), new.version, pv))
+        for loc, v in locations or []:
+            nl = loc.model_copy(update={"version": v + 1})
+            items.append(self._cond_put("LOC", loc.id, nl.model_dump(mode="json"), nl.version, v))
+        if len(items) > 100:
+            raise ConflictError("ledger change too large for one transaction (max 100 items)")
+        if not items:
+            return
+        try:
+            self.ddb.transact_write_items(TransactItems=items)
+        except self.ddb.exceptions.TransactionCanceledException as exc:
+            raise ConflictError("ledger change conflicted with a concurrent update; re-read and retry") from exc
+
+    def replace_stock(self, records, issues, simulated):
+        for d in self._query("STOCK"):
+            if d.get("simulated", True) == simulated:
+                self.ddb.delete_item(TableName=self.table, Key={"PK": {"S": "STOCK"}, "SK": {"S": d["id"]}})
+        for d in self._query("ISSUE"):
+            if d.get("simulated", True) == simulated:
+                self.ddb.delete_item(TableName=self.table, Key={"PK": {"S": "ISSUE"},
+                                                                "SK": {"S": f"{IssueRecord(**d).issued_at.isoformat()}#{d['id']}"}})
+        for r in records:
+            self._put("STOCK", r.id, r.model_dump(mode="json"), r.version)
+        for x in issues:
+            self._put("ISSUE", f"{x.issued_at.isoformat()}#{x.id}", x.model_dump(mode="json"))
+
+    def put_multi_run(self, run):
+        self._put("MRUN", run.id, run.model_dump(mode="json"))
+
+    def get_multi_run(self, run_id):
+        d = self._get("MRUN", run_id)
+        if d is None:
+            raise NotFoundError(f"multi-resource run {run_id} not found")
+        return MultiOptimisationRun(**d)
+
+    def list_multi_runs(self):
+        return sorted((MultiOptimisationRun(**d) for d in self._query("MRUN")), key=lambda r: r.created_at,
+                      reverse=True)

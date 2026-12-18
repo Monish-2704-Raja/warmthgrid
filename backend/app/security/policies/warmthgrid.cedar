@@ -25,6 +25,8 @@ permit (
     WarmthGrid::Action::"issue_dispatch",
     WarmthGrid::Action::"cancel_dispatch",
     WarmthGrid::Action::"confirm_delivery",
+    WarmthGrid::Action::"record_issue",
+    WarmthGrid::Action::"reconcile_dispatch",
     WarmthGrid::Action::"run_agents",
     WarmthGrid::Action::"cancel_agents",
     WarmthGrid::Action::"refresh_source",
@@ -41,6 +43,7 @@ permit (
   action in [
     WarmthGrid::Action::"submit_field_report",
     WarmthGrid::Action::"confirm_delivery",
+    WarmthGrid::Action::"record_issue",
     WarmthGrid::Action::"view_audit"
   ],
   resource
