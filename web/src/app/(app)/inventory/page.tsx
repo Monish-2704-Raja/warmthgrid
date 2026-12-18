@@ -54,7 +54,7 @@ export default function InventoryPage() {
       {!data ? <Loading rows={8} /> : !data.length ? (
         <EmptyState title="No stock records in this data mode">Record a count to start the ledger for a site.</EmptyState>
       ) : (
-        <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
+        <div className="grid gap-4 2xl:grid-cols-[1fr_360px]">
           <Panel title="Stock by site and resource" bodyClassName="p-0"
             action={
               <div className="flex flex-wrap items-center gap-3">
@@ -68,7 +68,7 @@ export default function InventoryPage() {
               </div>
             }>
             {data.some((r) => r.simulated) && <div className="px-4 pt-3"><SimulatedNote>Counts for all eight resources are from the pilot dataset.</SimulatedNote></div>}
-            <ScrollRegion><table className="mt-2 w-full min-w-[900px] text-sm">
+            <ScrollRegion tall={rows.length > 20}><table className="mt-2 w-full min-w-[900px] text-sm">
               <caption className="sr-only">Inventory per site, resource and size with condition, reservations, incoming stock and provenance</caption>
               <thead className="text-left text-xs text-fg-muted">
                 <tr className="border-b border-line">

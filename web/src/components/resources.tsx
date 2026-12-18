@@ -326,7 +326,7 @@ export function MovementList({ query }: { query: string }) {
   if (!data) return <Loading />;
   if (!data.length) return <p className="text-sm text-fg-muted">No movements recorded yet.</p>;
   return (
-    <ol className="space-y-2.5">
+    <ol className="max-h-[70vh] space-y-2.5 overflow-y-auto pr-1" tabIndex={0} aria-label="Stock movements">
       {data.map((m) => (
         <li key={m.id} className="grid grid-cols-[64px_1fr] gap-2 text-xs">
           <time dateTime={m.at} className="num whitespace-nowrap text-fg-faint">{clock(m.at)}</time>
