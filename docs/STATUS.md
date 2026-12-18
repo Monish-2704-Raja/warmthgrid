@@ -30,7 +30,7 @@ Branch `stage-completion`. Acceptance checklist with evidence: `DEVELOPMENT_STAT
 - No external penetration test or legal privacy review.
 
 ## Blockers (need the team)
-- Approval to push `stage-completion` (4 commits ahead of origin; CI runs on push).
+- `stage-completion` pushed 18 Dec (ae0dd34). CI runs only on pushes to `main` and on pull requests, so it has not run on these commits; a PR to `main` would run it.
 - Recording the demo video (`docs/DEMO_SCRIPT.md`).
 
 ## Decisions

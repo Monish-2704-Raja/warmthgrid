@@ -64,7 +64,7 @@ Status words: **Verified locally** means implemented, run and tested on this Mac
 | Security scans | Verified locally | Bandit, pip-audit, npm audit, cfn-lint, gitleaks |
 | Load test | Verified locally | 20 users for 60 s, 0 failures, p95 66 ms (one local process) |
 | Backup and tested restore | Verified locally | `test_backup.py`; restore into JSON files and DynamoDB Local |
-| CI | Configured | `.github/workflows/ci.yml` runs on push. Commits after 95a732e are not pushed, so CI has not run on them. |
+| CI | Configured | `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests. `stage-completion` is pushed, but CI has not run on commits after 95a732e. A PR to `main` would run it. |
 | Docker | Verified locally | `docker compose up --build`, signed in (17 Dec) |
 
 ## Known limitations
@@ -75,6 +75,6 @@ Status words: **Verified locally** means implemented, run and tested on this Mac
 - No external penetration test or legal privacy review has been done.
 
 ## Needs the team
-- Approval to push `stage-completion` (CI then runs on GitHub).
+- Whether to open a PR from `stage-completion` to `main` (that is what runs CI).
 - Recording the demo video ([docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)).
 - An AWS account, if a cloud deployment is wanted.
