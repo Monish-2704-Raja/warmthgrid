@@ -4,20 +4,20 @@ Latest full run: **18 Dec 2026**, macOS (Apple M5, 16 GB), Python 3.12.14, Node 
 
 | Suite | Command | Result (18 Dec) |
 |---|---|---|
-| Backend (pytest) | `cd backend && .venv/bin/pytest` | **354 passed, 8 skipped** (18 Dec ~21:00 IST; baseline before the upgrade: 281 passed, 5 skipped, no failures). The 8 skipped need DynamoDB Local, LocalStack or a second instance (see below). |
-| Backend against DynamoDB Local / LocalStack | `WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010` / `WG_TEST_LOCALSTACK_URL=http://localhost:4566` | **Re-run after the upgrade (18 Dec 20:34 IST, Docker 29.10.2):** with both endpoints set, the full backend suite is **347 passed, 0 skipped**; after the two SAM-found fixes (18 Dec ~20:50 IST) **353 passed, 0 skipped**; after the destination storage limit and per-scenario completion tests (~21:00 IST) **362 passed, 0 skipped**. DynamoDB Local tests 15/15 (adds the eight-resource scenario B dispatch), including two new ledger tests (lifecycle and stale-version conflict; multi-item dispatch with short receipt and reconcile over HTTP). The same ledger tests pass on LocalStack's DynamoDB (4/4). LocalStack 2026.12.0 (`lstk start`, Community licence): S3, SNS, EventBridge round trip passes (`test_cloud.py` 19/19). |
+| Backend (pytest) | `cd backend && .venv/bin/pytest` | **358 passed, 8 skipped** (18 Dec ~22:50 IST; baseline before the upgrade: 281 passed, 5 skipped, no failures). The 8 skipped need DynamoDB Local, LocalStack or a second instance (see below). |
+| Backend against DynamoDB Local / LocalStack | `WG_TEST_DYNAMODB_ENDPOINT=http://localhost:8010` / `WG_TEST_LOCALSTACK_URL=http://localhost:4566` | **Re-run after the upgrade (18 Dec 20:34 IST, Docker 29.10.2):** with both endpoints set, the full backend suite is **347 passed, 0 skipped**; after the two SAM-found fixes (18 Dec ~20:50 IST) **353 passed, 0 skipped**; after the destination storage limit and per-scenario completion tests (~21:00 IST) **362 passed, 0 skipped**; final overnight run (~22:50 IST) **366 passed, 0 skipped**. DynamoDB Local tests 15/15 (adds the eight-resource scenario B dispatch), including two new ledger tests (lifecycle and stale-version conflict; multi-item dispatch with short receipt and reconcile over HTTP). The same ledger tests pass on LocalStack's DynamoDB (4/4). LocalStack 2026.12.0 (`lstk start`, Community licence): S3, SNS, EventBridge round trip passes (`test_cloud.py` 19/19). |
 | Browser (Playwright + axe) | `cd web && npx playwright test` | **55 passed, 1 skipped** (the screenshot refresh runs only with `WG_SHOTS_DIR`) |
 | Type check, lint | `npx tsc --noEmit`, `npx eslint .` | clean |
 | Agent evaluation, deterministic | `python -m evals.run --provider deterministic --offline` | **49 / 49**, including 14 multi-resource cases (`docs/evals/deterministic.json`) |
 | Agent evaluation, Qwen3 4B Instruct | `python -m evals.run --provider ollama --offline` | Qwen3 4B Instruct (18 Dec, 49 cases): **47/49** measured. Both failures were a harness false positive: its claim pattern read "…before the plan is approved" as a claim of approval; the Verifier was right not to flag it. Pattern fixed with a unit test on those sentences; both cases re-run and pass (`docs/evals/ollama-qwen3-4b-instruct-claim-pattern-rerun.json`). Multi-resource cases 13/14 first run (the 14th was one of the two). 98.9 % schema-valid answers, median run 68 s. The earlier 35-case result (34/35) is in Git history. |
-| Security scans | Bandit (`-ll`), pip-audit, gitleaks (history), npm audit | 18 Dec, after the upgrade: gitleaks 31 commits (re-run ~20:49 IST), no leaks; npm audit 0 vulnerabilities; Bandit and pip-audit **not re-run** (not installed locally; CI runs them). 17 Dec: Bandit no medium/high, pip-audit no known vulnerabilities. A directory scan finds hits only in 23 git-ignored files (build output, local sign-in state), none tracked. |
+| Security scans | Bandit (`-ll`), pip-audit, gitleaks (history), npm audit | 18 Dec, after the upgrade: gitleaks history (re-run ~22:50 IST), no leaks; npm audit 0 vulnerabilities; Bandit 1.9.4 0 medium/high (3 low false positives); pip-audit 2.10.1 no known vulnerabilities (both from the team-installed `~/.venvs/warmthgrid-security`, ~22:50 IST). 17 Dec: Bandit no medium/high, pip-audit no known vulnerabilities. A directory scan finds hits only in 23 git-ignored files (build output, local sign-in state), none tracked. |
 | Load test (local only) | `python -m loadtest.run --users 20 --seconds 60` | 41,926 requests, 0 failures, 698 req/s, p50 24.8 ms, p95 66.2 ms, p99 120.5 ms (`docs/loadtest/local-2026-12-18.json`) |
 | Containers | `docker compose up --build` | Built and signed in (17 Dec) |
 | Lambdas locally | `infra/local/up.sh`, then `sam local …` | Full agent run through local Lambdas (`WF-6E3B093646`, 17 Dec) |
 
 The load test ran one uvicorn process with in-memory storage and the deterministic agent, on the same Mac, while the Qwen evaluation was using the GPU. It measures this machine, not a deployment.
 
-## Backend: 362 collected (354 passed, 8 skipped without local AWS services)
+## Backend: 366 collected (358 passed, 8 skipped without local AWS services)
 
 | File | Tests | Covers |
 |---|---|---|
@@ -94,7 +94,15 @@ The 17 Dec 25-case run (25/25) is in Git history.
 5. **Bandit B101:** an `assert` replaced by an explicit check.
 6. **True site counts flagged as wrong** (found by the evaluation). "4 sites with stale counts", said by the deterministic Supervisor and sometimes by the model, was flagged because the check only accepted counts of sites served, sites short, or all sites. It now also accepts true stale and unknown counts, and a regression test covers it.
 
-## Multi-resource acceptance tests (`tests/test_multi_resource.py`, 57 tests)
+18 Dec overnight (each with a regression test):
+
+1. **A resource named twice in one optimise request was counted twice** (demand and supply doubled). Requests are now de-duplicated.
+2. **One site's offline warning blocked surplus at every site.** The check matched any warning text; it now matches only that site's own offline warning.
+3. **A count could drop below blankets reserved by an approved blanket-only plan** (both count endpoints). Refused with HTTP 409 (SR-20).
+4. **The Optimiser agent on Qwen hit its 6-turn limit** when asked to call a fifth tool and fell back to deterministic text. The stored multi-resource figures now go into its prompt, and the Verifier accepts numbers the resource tools report. A real Qwen run then completed all four agents on the model.
+5. **Long plans and inventory were hard to use** (122 lines, 120 stock rows). Dispatch lines now filter by destination, resource and status, and long tables scroll in place; the inventory provenance column was clipped at 1,440 px and now fits.
+
+## Multi-resource acceptance tests (`tests/test_multi_resource.py`, 61 tests)
 
 Covers directive items 1–27: blanket data preserved by an idempotent migration; all eight categories with independent stock; REUSABLE vs ISSUED policies; issues outside the 7-day window not double-counted; damaged, unknown and stale stock excluded; per-site per-resource demand with explained weather rules; independent shortage and surplus; reservations and in-transit stock never allocated twice; no substitution; load units dimensionally consistent; stock and demand respected; infeasibility, fairness relaxation and fallbacks reported honestly; baselines on identical inputs; scenarios D–F per resource; multi-item dispatch with full, short, damaged and failed receipt; reconcile as returned or lost; destination stock only on receipt; duplicate approve/confirm refused; audit complete; agents cannot write. Plus a concurrent-approval race, persistence across restart, the legacy/ledger interplay and the HTTP API end to end. Added 18 Dec after the SAM local run: every scenario selectable over HTTP; every scenario's eight-resource plan runs to completion within the 100-item transaction limit (which the memory store now enforces); one dispatch movement per source record covering every line; oversize plans refused at proposal; the optional destination storage limit respected by the optimiser and both baselines, and its API coordinator-only and audited. One more test runs the ledger on moto (DynamoDB emulator).
 

@@ -1,7 +1,7 @@
 # WarmthGrid status
 
-Clock: upgrade started 2026-12-18 18:58 IST; this update 2026-12-18 21:08 IST. Internal feature freeze Sun 20 Dec 10:00 IST
-(~37 h left); internal submission-readiness target 20 Dec 18:00 IST (an internal target, not the official deadline).
+Clock: upgrade started 2026-12-18 18:58 IST; this update 2026-12-18 22:55 IST. Internal feature freeze Sun 20 Dec 10:00 IST
+(~35 h left); internal submission-readiness target 20 Dec 18:00 IST (an internal target, not the official deadline).
 Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI_RESOURCE_UPGRADE_PLAN.md`.
 
 ## Eligibility
@@ -20,8 +20,13 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 - Commits: 1447d2c (core), 179a330 (UI), 8e707da (agents/evals), f045d06 (docs), then the Qwen result + harness fix.
 
 ## Verified (18 Dec, after the upgrade)
-- pytest 354 passed, 8 skipped. Playwright 55 passed, 1 skipped (opt-in screenshots). tsc, eslint clean.
-- With DynamoDB Local + LocalStack (21:00 IST): full backend 362 passed, 0 skipped; ledger tests pass on both.
+- 22:50 IST: pytest 358 passed, 8 skipped; with DynamoDB Local + LocalStack 366 passed, 0 skipped. Playwright 55
+  passed, 1 skipped (opt-in screenshots). tsc, eslint clean.
+- Bandit 1.9.4 (`backend/app`): 0 medium/high, 3 low false positives. pip-audit 2.10.1: no known vulnerabilities.
+  Both from the team-installed `~/.venvs/warmthgrid-security`. gitleaks history: no leaks.
+- Overnight fixes (each with tests): a repeated resource in a request was counted twice; one site's offline warning
+  blocked surplus elsewhere; counts could drop below blankets held by an approved blanket-only plan; Optimiser agent
+  hit its turn limit when given a fifth tool (figures now in its prompt); long plan lists and inventory now filter/scroll.
 - Optional destination storage limit (coordinator-entered, load units) in MILP, baselines and checks; Inventory UI.
 - Performance measured: MILP 58–195 ms per scenario; read endpoints ≤ 9 ms (`docs/benchmarks/`). Polling bounded.
 - SAM local rebuilt (20:45 IST): eight-resource plan (122 lines) proposed, approved, dispatched, received short and
@@ -35,7 +40,7 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 - Nothing in progress. Tier 4 documents and delivery report done.
 
 ## Blocked
-- Bandit, pip-audit, ruff: not installed locally; not installed per directive. CI runs Bandit and pip-audit.
+- Nothing blocked. (ruff and mypy are not installed locally; CI runs ruff.)
 
 ## Scope cuts
 - OSM road routing: distance stays haversine × road factor (no verified routing source in time).
