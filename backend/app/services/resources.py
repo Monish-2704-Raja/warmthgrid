@@ -334,7 +334,7 @@ class ResourceService:
     # ------------------------------------------------------------------ optimisation
     def optimise(self, p, body: MultiOptimisationRequest) -> MultiOptimisationRun:
         p.require(Role.COORDINATOR, action="run_optimisation")
-        resources = body.resources or [r.id for r in engine.CATALOGUE if r.active]
+        resources = list(dict.fromkeys(body.resources or [r.id for r in engine.CATALOGUE if r.active]))
         unknown = [r for r in resources if r not in engine.CATALOGUE_BY_ID]
         if unknown:
             raise _vf(f"unknown resources: {unknown}")

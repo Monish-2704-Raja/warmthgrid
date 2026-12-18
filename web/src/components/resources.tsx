@@ -21,8 +21,10 @@ export const RESOURCES: { id: string; name: string; cls: "REUSABLE" | "ISSUED" }
   { id: "shawls", name: "Shawls and scarves", cls: "ISSUED" },
 ];
 /** Keyboard-reachable horizontal scroll container for wide tables (axe: scrollable-region-focusable). */
-export function ScrollRegion({ children }: { children: ReactNode }) {
-  return <div className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-emerald" tabIndex={0} role="region" aria-label="Scrollable table">{children}</div>;
+export function ScrollRegion({ children, tall }: { children: ReactNode; tall?: boolean }) {
+  // tall: long lists scroll inside the panel (header stays visible) instead of stretching the page
+  return <div className={cx("overflow-x-auto focus-visible:outline-2 focus-visible:outline-emerald", tall && "max-h-[70vh] overflow-y-auto [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_thead]:bg-graphite")}
+    tabIndex={0} role="region" aria-label="Scrollable table">{children}</div>;
 }
 export const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.name ?? id;
 
@@ -289,7 +291,7 @@ export function MultiOptimiserPanel() {
             {r.simulated && <div className="px-4 pt-3"><SimulatedNote /></div>}
             <InlineError error={propose.error} />
             {plan && <p className="px-4 pt-3 text-sm text-emerald-strong">Plan {plan.id} proposed. A coordinator must review it on <Link href="/dispatch" className="underline underline-offset-2">Dispatch</Link>.</p>}
-            <ScrollRegion><table className="mt-2 w-full min-w-[900px] text-sm">
+            <ScrollRegion tall={lines.length > 15}><table className="mt-2 w-full min-w-[900px] text-sm">
               <caption className="sr-only">Each recommended movement with the reason and any compromise</caption>
               <thead className="text-left text-xs text-fg-muted">
                 <tr className="border-b border-line"><th className="px-4 py-2 font-normal">From → to</th><th className="px-3 py-2 font-normal">Resource</th>

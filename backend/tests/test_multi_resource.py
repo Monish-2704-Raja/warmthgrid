@@ -651,3 +651,26 @@ def test_storage_capacity_api_is_coordinator_only_and_audited(client):
                       headers={**COORD, "If-Match": str(street["version"])}).status_code == 422
     audit = client.get("/v1/audit-events", headers=COORD).json()["data"]
     assert any(e["action"] == "location.storage_capacity" for e in (audit if isinstance(audit, list) else audit["items"]))
+
+
+def test_repeated_resource_is_not_double_counted(pf):
+    """Asking for the same resource twice plans it once (a repeat is not more demand)."""
+    run = pf.resources.optimise(C, MultiOptimisationRequest(resources=["blankets", "blankets", "jackets"]))
+    assert run.resources == ["blankets", "jackets"]
+    assert [m.resource_id for m in run.optimised.by_resource] == ["blankets", "jackets"]
+    once = pf.resources.optimise(C, MultiOptimisationRequest(resources=["blankets", "jackets"]))
+    assert run.inputs_digest == once.inputs_digest
+    _, _, reqs = pf.resources.requirements(["mats", "mats"])
+    assert len(reqs) == len({(q.location_id, q.resource_id) for q in reqs})
+
+
+def test_only_the_offline_warning_blocks_surplus(pf):
+    """A warning that merely mentions 'offline' (e.g. a headcount note) must not block a site's surplus."""
+    from app.engines import resources as eng
+    w, a, base = pf.resources.requirements(["mats"], bands=False)
+    src = next(q for q in base if q.surplus_eligible)
+    a2 = [x.model_copy(update={"warnings": x.warnings + ["Headcount note: phone line was offline"]})
+          if x.location_id == src.location_id else x for x in a]
+    reqs = eng.requirements(a2, pf.resources._planning_stock(), pf.resources._issues(), pf.resources._inbound(), w,
+                            pf.repo.get_settings(), _now(), pf.scenario(), ["mats"])
+    assert next(q for q in reqs if q.location_id == src.location_id).surplus_eligible

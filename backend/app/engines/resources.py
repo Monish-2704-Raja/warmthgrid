@@ -175,7 +175,7 @@ def requirements(
     approved_unverified: list[str] | None = None,
 ) -> list[ResourceRequirement]:
     """Daily requirement, supply and shortage/surplus state for every (site, resource)."""
-    res_ids = resources or [r.id for r in CATALOGUE if r.active]
+    res_ids = list(dict.fromkeys(resources or [r.id for r in CATALOGUE if r.active]))  # a repeat is not more demand
     wx = weather_inputs(weather)
     by_key: dict[tuple[str, str], list[StockRecord]] = defaultdict(list)
     for r in stock:
@@ -196,7 +196,7 @@ def requirements(
         expected = None
         if a.expected_people is not None:
             expected = math.ceil(a.expected_people * demand_multiplier) if kind != "depot" else 0
-        offline = a.location_id in offline_ids or any("offline" in w.lower() for w in a.warnings)
+        offline = a.location_id in offline_ids or any(w.startswith("Location offline") for w in a.warnings)
         placed = a.lat is not None and a.lon is not None
         for rid in res_ids:
             res = CATALOGUE_BY_ID[rid]

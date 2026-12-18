@@ -149,7 +149,7 @@ function PlanDetail({ plan }: { plan: Plan }) {
           ? `${delivered.length} of ${plan.lines.length} confirmed. Approval reserves stock; dispatch takes it out of the source; only received items reach the destination. Missing items stay open until reconciled.`
           : `${delivered.length} of ${plan.lines.length} delivered. Inventory changes only when a delivery is confirmed.`}
         action={<span className="num text-xs text-fg-muted">{total} {plan.ledger ? `items, ${new Set(plan.lines.map((l) => l.resource_id)).size} resources` : "blankets"}</span>}>
-        <ul>{plan.lines.map((l) => <DeliveryRow key={l.id + l.status + l.reconciled.length} plan={plan} line={l} canConfirm={canConfirm} isCoord={isCoord} />)}</ul>
+        <LineList plan={plan} canConfirm={canConfirm} isCoord={isCoord} />
       </Panel>
       {plan.ledger && (
         <Panel title="Inventory ledger for this plan" description="Immutable stock movements written with each step.">
@@ -174,6 +174,49 @@ function AuditLog({ entityId }: { entityId?: string }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+const LINE_STATUS: Record<string, string> = { PENDING: "Pending", IN_TRANSIT: "In transit", DELIVERED: "Delivered", SHORT: "Short", FAILED: "Failed", CANCELLED: "Cancelled" };
+
+/** Plan lines, with destination, resource and status filters once a plan is long enough to need them. */
+function LineList({ plan, canConfirm, isCoord }: { plan: Plan; canConfirm: boolean; isCoord: boolean }) {
+  const [dest, setDest] = useState("");
+  const [res, setRes] = useState("");
+  const [st, setSt] = useState("");
+  const dests = useMemo(() => [...new Map(plan.lines.map((l) => [l.destination_id, l.destination_name])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [plan.lines]);
+  const resources = useMemo(() => [...new Set(plan.lines.map((l) => l.resource_id))], [plan.lines]);
+  const statuses = useMemo(() => [...new Set(plan.lines.map((l) => l.status))], [plan.lines]);
+  const shown = plan.lines.filter((l) => (!dest || l.destination_id === dest) && (!res || l.resource_id === res) && (!st || l.status === st));
+  const long = plan.lines.length > 12;
+  const sel = "h-7 rounded-md border border-line-strong bg-ink px-2 text-xs text-fg";
+  return (
+    <>
+      {long && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-xs text-fg-muted">
+          <label htmlFor="line-dest" className="flex items-center gap-1.5">Destination
+            <select id="line-dest" value={dest} onChange={(e) => setDest(e.target.value)} className={sel}>
+              <option value="">All ({dests.length})</option>
+              {dests.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select></label>
+          {resources.length > 1 && <label htmlFor="line-res" className="flex items-center gap-1.5">Resource
+            <select id="line-res" value={res} onChange={(e) => setRes(e.target.value)} className={sel}>
+              <option value="">All</option>
+              {resources.map((r) => <option key={r} value={r}>{resName(r)}</option>)}
+            </select></label>}
+          <label htmlFor="line-status" className="flex items-center gap-1.5">Status
+            <select id="line-status" value={st} onChange={(e) => setSt(e.target.value)} className={sel}>
+              <option value="">All</option>
+              {statuses.map((x) => <option key={x} value={x}>{LINE_STATUS[x] ?? x}</option>)}
+            </select></label>
+          <span className="num ml-auto" aria-live="polite">{shown.length} of {plan.lines.length} lines</span>
+        </div>
+      )}
+      <ul className={cx(long && "max-h-[70vh] overflow-y-auto")} tabIndex={long ? 0 : undefined} aria-label={long ? "Plan lines" : undefined}>
+        {shown.map((l) => <DeliveryRow key={l.id + l.status + l.reconciled.length} plan={plan} line={l} canConfirm={canConfirm} isCoord={isCoord} />)}
+      </ul>
+      {!shown.length && <p className="p-4 text-sm text-fg-muted">No lines match these filters.</p>}
+    </>
   );
 }
 
