@@ -331,7 +331,7 @@ export function MovementList({ query }: { query: string }) {
           <div>
             <p className="text-fg">{moveLabel[m.kind] ?? m.kind} <span className="num">{m.quantity}</span> {resName(m.resource_id).toLowerCase()} at {m.location_id}
               {m.on_hand_after !== null ? <span className="text-fg-muted"> → on hand {m.on_hand_after}</span> : null}</p>
-            <p className="text-fg-muted">{m.actor}{m.plan_id ? `, ${m.plan_id}/${m.line_id ?? ""}` : ""}{m.note ? ` — ${m.note}` : ""}</p>
+            <p className="text-fg-muted">{m.actor}{m.plan_id ? `, ${m.plan_id}${m.line_id ? `/${m.line_id}` : m.line_ids?.length ? ` (${m.line_ids.length} lines)` : ""}` : ""}{m.note ? ` — ${m.note}` : ""}</p>
           </div>
         </li>
       ))}

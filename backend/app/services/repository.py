@@ -142,6 +142,9 @@ class Repository(ABC):
     def list_multi_runs(self) -> list[MultiOptimisationRun]: ...
 
 
+LEDGER_TX_LIMIT = 100  # DynamoDB TransactWriteItems maximum
+
+
 # ======================================================================= memory
 class MemoryRepository(Repository):
     def __init__(self, state_file: str | None = None):
@@ -445,6 +448,9 @@ class MemoryRepository(Repository):
             return sorted(self.issues.values(), key=lambda x: x.issued_at, reverse=True)
 
     def commit_ledger(self, stocks, movements, issues=None, plan=None, locations=None):
+        # Same limit as DynamoDB's TransactWriteItems, so a change too large for DynamoDB also fails in tests.
+        if len(stocks) + len(movements) + len(issues or []) + (plan is not None) + len(locations or []) > LEDGER_TX_LIMIT:
+            raise ConflictError(f"ledger change too large for one transaction (max {LEDGER_TX_LIMIT} items)")
         with self._lock:  # validate everything first, then apply: all-or-nothing
             for rec, v in stocks:
                 cur = self.stock.get(rec.id)
@@ -776,8 +782,8 @@ class DynamoRepository(Repository):
         for loc, v in locations or []:
             nl = loc.model_copy(update={"version": v + 1})
             items.append(self._cond_put("LOC", loc.id, nl.model_dump(mode="json"), nl.version, v))
-        if len(items) > 100:
-            raise ConflictError("ledger change too large for one transaction (max 100 items)")
+        if len(items) > LEDGER_TX_LIMIT:
+            raise ConflictError(f"ledger change too large for one transaction (max {LEDGER_TX_LIMIT} items)")
         if not items:
             return
         try:

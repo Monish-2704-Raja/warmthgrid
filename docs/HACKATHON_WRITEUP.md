@@ -141,7 +141,7 @@ All are used under their own licences.
 
 ## What's next
 
-- Turning on DUSIB shelter occupancy once its terms are confirmed (the connector exists but is disabled by default).
+- DUSIB shelter occupancy: the team approved reuse on 18 Dec and it is on in our local setup (off by default in code). There are still no published reuse terms, so anyone else running WarmthGrid should make their own decision.
 - Deploying to AWS once an account is available, with Bedrock running an open-weight model.
 - A shared rate-limit store, monitoring and alerting, and backups with a tested restore.
 - A field pilot with a relief NGO.

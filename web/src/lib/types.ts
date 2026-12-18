@@ -83,7 +83,7 @@ export interface Weather {
 }
 
 export interface Scenario {
-  id: "REAL" | "LIVE" | "A" | "B" | "C";
+  id: "REAL" | "LIVE" | "A" | "B" | "C" | "D" | "E" | "F";
   name: string;
   description: string;
   simulated_weather: boolean;
@@ -362,7 +362,7 @@ export interface InventoryRow {
   verified: boolean; counted_at: string | null; source: string; simulated: boolean; version: number;
 }
 export interface StockMovement { id: string; at: string; kind: string; location_id: string; resource_id: string; size: string; quantity: number;
-  on_hand_after: number | null; reserved_after: number | null; quarantined_after: number | null; plan_id: string | null; line_id: string | null;
+  on_hand_after: number | null; reserved_after: number | null; quarantined_after: number | null; plan_id: string | null; line_id: string | null; line_ids?: string[];
   actor: string; note: string | null; simulated: boolean }
 export interface MultiLine { source_id: string; destination_id: string; resource_id: string; quantity: number; distance_km: number;
   load_units: number; demand_addressed: number; priority: string; fairness: string; reason: string; compromise: string | null }

@@ -1,7 +1,7 @@
 # WarmthGrid status
 
-Clock: upgrade started 2026-12-18 18:58 IST; this update 2026-12-18 19:34 IST. Internal feature freeze Sun 20 Dec 10:00 IST
-(~38 h left); internal submission-readiness target 20 Dec 18:00 IST (an internal target, not the official deadline).
+Clock: upgrade started 2026-12-18 18:58 IST; this update 2026-12-18 20:55 IST. Internal feature freeze Sun 20 Dec 10:00 IST
+(~37 h left); internal submission-readiness target 20 Dec 18:00 IST (an internal target, not the official deadline).
 Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI_RESOURCE_UPGRADE_PLAN.md`.
 
 ## Eligibility
@@ -20,8 +20,11 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 - Commits: 1447d2c (core), 179a330 (UI), 8e707da (agents/evals), f045d06 (docs), then the Qwen result + harness fix.
 
 ## Verified (18 Dec, after the upgrade)
-- pytest 340 passed, 5 skipped. Playwright 55 passed, 1 skipped (opt-in screenshots). tsc, eslint clean.
-- With DynamoDB Local + LocalStack (20:34 IST): full backend 347 passed, 0 skipped; ledger tests pass on both.
+- pytest 345 passed, 8 skipped. Playwright 55 passed, 1 skipped (opt-in screenshots). tsc, eslint clean.
+- With DynamoDB Local + LocalStack (20:50 IST): full backend 353 passed, 0 skipped; ledger tests pass on both.
+- SAM local rebuilt (20:45 IST): eight-resource plan (122 lines) proposed, approved, dispatched, received short and
+  reconciled through the API Lambda with TOTP sign-in. Found and fixed: scenarios D–F not selectable over HTTP;
+  eight-resource dispatch over DynamoDB's 100-item transaction limit. Both have regression tests.
 - Deterministic eval 49/49. Qwen3 4B 47/49 (2 harness false positives, fixed; both pass on re-run). gitleaks history: no leaks. npm audit: 0 vulnerabilities.
 - Scenario B (8 resources): MILP optimal in all stages; critical shortages left 27 vs 30 (proportional) vs 39 (nearest);
   load-km 5,103 vs 5,321 vs 5,581; proportional is more even (Jain). Reported as a trade-off.
@@ -30,14 +33,14 @@ Branch `stage-completion`, local commits only, nothing pushed. Plan: `docs/MULTI
 - Nothing in progress. Tier 4 documents and delivery report done.
 
 ## Blocked
-- SAM local Lambda images not rebuilt after the upgrade (not needed for the storage tests; pre-upgrade evidence in `docs/aws/`).
 - Bandit, pip-audit, ruff: not installed locally; not installed per directive. CI runs Bandit and pip-audit.
 
 ## Scope cuts
-1. OSM road routing: distance stays haversine × road factor (no verified routing source in time).
-3. Clothing sizes: recorded per stock record, not optimised (allocation is per resource, size "ALL").
+- OSM road routing: distance stays haversine × road factor (no verified routing source in time).
+- Clothing sizes: recorded per stock record, not optimised (allocation is per resource, size "ALL").
 - Destination storage capacity: not constrained, no verified capacity data. Vehicle and source capacities are.
-- DUSIB occupancy: connector exists, disabled by default pending terms confirmation; never used to infer stock.
+- DUSIB occupancy: off by default in code; on in the local `.env` after the team approved reuse on 18 Dec (53b4f05);
+  a separate signal, never used to infer stock.
 - AWS cloud: nothing deployed (no account). Bedrock not exercised.
 
 ## Next

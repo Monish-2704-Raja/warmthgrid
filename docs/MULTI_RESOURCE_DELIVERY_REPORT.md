@@ -6,7 +6,7 @@
 Branch `stage-completion` at e708183, clean tree. pytest 281 passed / 5 skipped; Playwright 50 passed / 1 skipped. Blanket-only: one stock figure per location, one-resource MILP, dispatch moved stock at confirmation.
 
 ## 2. Existing capabilities verified
-Four Strands agents (Supervisor, Field Intelligence, Optimiser, Verifier) with typed read-only tools and deterministic fallback; Qwen3 4B Instruct on local Ollama (present: `qwen3:4b-instruct`); 15-check Verifier; low/base/high robust planning; Agent command centre reading stored events; 35-case evaluation; TOTP, RBAC + Cedar, sessions, CSRF, audit; Memory and DynamoDB repositories. SAM local / DynamoDB Local / LocalStack were verified on 17–18 Dec before the upgrade (`docs/aws/`); not re-run now (§13).
+Four Strands agents (Supervisor, Field Intelligence, Optimiser, Verifier) with typed read-only tools and deterministic fallback; Qwen3 4B Instruct on local Ollama (present: `qwen3:4b-instruct`); 15-check Verifier; low/base/high robust planning; Agent command centre reading stored events; 35-case evaluation; TOTP, RBAC + Cedar, sessions, CSRF, audit; Memory and DynamoDB repositories. SAM local / DynamoDB Local / LocalStack were verified on 17–18 Dec before the upgrade (`docs/aws/`) and re-run after it (§13).
 
 ## 3. New features
 | Feature | Status |
@@ -42,22 +42,24 @@ Reusable: `target = ceil(people × per_person × weather factors) + reserve` (re
 See ARCHITECTURE.md "Multi-resource optimiser": surplus, shortage, vehicle (400 units) and source (1,200 units/cycle) capacity in blanket-equivalent load units, fairness floors; stages severity-weighted fulfilment → load-km → routes. Stale, unknown, unverified (unless approved) and quarantined stock never used; no substitution.
 
 ## 10. Inventory event lifecycle
-PROPOSED (none) → APPROVED (RESERVE) → DISPATCHED (DISPATCH_OUT, in transit) → CONFIRMED (RECEIVE good, RECEIVE_DAMAGED quarantined; DELIVERED / SHORT / FAILED) → reconcile (RETURN or LOST, coordinator). Cancel only before dispatch (RELEASE). Duplicate approve/dispatch/confirm refused; version checks; idempotency keys; one transaction per step.
+PROPOSED (none) → APPROVED (RESERVE, one per source stock record) → DISPATCHED (DISPATCH_OUT, one per source stock record listing its lines; in transit) → CONFIRMED (RECEIVE good, RECEIVE_DAMAGED quarantined; DELIVERED / SHORT / FAILED) → reconcile (RETURN or LOST, coordinator). Cancel only before dispatch (RELEASE). Duplicate approve/dispatch/confirm refused; version checks; idempotency keys; one transaction per step.
 
 ## 11. Agents and model
 Strands Agents with Qwen3 4B Instruct on Ollama (local), deterministic fallback. Agents read only; the solver sets quantities; humans approve, dispatch and confirm. Qwen3 4B evaluation (49 cases): 47/49 measured; both failures were the harness misreading "before the plan is approved" as a claim; fixed with a unit test, and both cases pass on re-run.
 
 ## 12. Live connectors verified (18 Dec ~19:24 IST)
-Open-Meteo: HTTP 200, fresh. NDMA SACHET: HTTP 200, feed parsed, 0 Delhi-relevant items at that time. DUSIB: disabled by default (terms not confirmed); never used to infer stock or population. OSM/Overpass: not used.
+Open-Meteo: HTTP 200, fresh. NDMA SACHET: HTTP 200, feed parsed, 0 Delhi-relevant items at that time. DUSIB: off by default in code; turned on in the local `.env` after the team approved reuse on 18 Dec (commit 53b4f05, see `docs/DATA_SOURCES.md`); HTTP 200 on 18 Dec ~20:38 IST. Occupancy is a separate signal, never used to infer stock or population. OSM/Overpass: not used.
 
 ## 13. Local AWS tooling
-Re-run after the upgrade, 18 Dec 20:34 IST (Docker 29.10.2). **DynamoDB Local** 2.6: 14/14 tests, including the multi-resource ledger lifecycle, stale-version conflict and multi-item dispatch with short receipt over HTTP. **LocalStack** 2026.12.0 (started with `lstk start`, Community licence, dummy credentials): DynamoDB, S3, SNS, SQS, EventBridge and Lambda report available; the ledger tests pass on its DynamoDB (4/4) and the S3/SNS/EventBridge round trip passes. **SAM local**: images not rebuilt after the upgrade; pre-upgrade evidence in `docs/aws/`. SQS is reported available but not used by the app. Everything is local emulation; nothing is deployed to AWS Cloud.
+Re-run after the upgrade, 18 Dec 20:34 IST (Docker 29.10.2). **DynamoDB Local** 2.6: 14/14 tests, including the multi-resource ledger lifecycle, stale-version conflict and multi-item dispatch with short receipt over HTTP. **LocalStack** 2026.12.0 (started with `lstk start`, Community licence, dummy credentials): DynamoDB, S3, SNS, SQS, EventBridge and Lambda report available; the ledger tests pass on its DynamoDB (4/4) and the S3/SNS/EventBridge round trip passes. **SAM local** (rebuilt from the upgraded code, 18 Dec ~20:45 IST): through the API Lambda on DynamoDB Local, a coordinator and a field volunteer signed in with TOTP; scenarios D, E and F selected; the simulated scenario B stock was recounted (same quantities, fresh timestamps; it had gone STALE and the optimiser correctly moved nothing); the eight-resource optimisation ran (HiGHS optimal); plan of 122 lines approved, dispatched (122 in transit), one line received short by the field volunteer, the missing item reconciled LOST by the coordinator; duplicate approve and duplicate receipt refused (409); reconcile by field volunteer refused (403). This run found two bugs, both fixed (§15). SQS is reported available but not used by the app. Everything is local emulation; nothing is deployed to AWS Cloud.
 
 ## 14. Tests (real results, 18 Dec)
-pytest 340 passed, 5 skipped without local AWS services; **347 passed, 0 skipped** with DynamoDB Local and LocalStack running (no regressions). Playwright 55 passed, 1 skipped. tsc and eslint clean. Deterministic eval 49/49; Qwen3 4B 47/49 (see §11). gitleaks history clean; npm audit 0. Bandit, pip-audit not run locally (not installed).
+pytest 345 passed, 8 skipped without local AWS services; **353 passed, 0 skipped** with DynamoDB Local and LocalStack running (18 Dec ~20:50 IST, no regressions). Playwright 55 passed, 1 skipped (re-run after the fixes). tsc and eslint clean. Deterministic eval 49/49; Qwen3 4B 47/49 (see §11). gitleaks history clean; npm audit 0. Bandit, pip-audit not run locally (not installed).
 
 ## 15. Limitations
-Simulated operations data; planning assumptions not validated; no size optimisation; distances are estimates; no storage-capacity constraint; legacy and ledger plans coexist; SAM local images not rebuilt; no field validation; not production-ready.
+Simulated operations data; planning assumptions not validated; no size optimisation; distances are estimates; no storage-capacity constraint; legacy and ledger plans coexist; a plan drawing on more than ~33 source stock records is refused at proposal (one-transaction limit) and must be split by resource; no field validation; not production-ready.
+
+Bugs found by the SAM local run and fixed (18 Dec): (1) the API scenario selector accepted only REAL/LIVE/A/B/C, so D, E and F could not be chosen from the UI; (2) dispatching the eight-resource scenario B plan needed 140 ledger writes, over DynamoDB's 100-item transaction limit, so it failed on DynamoDB (memory and moto tests had not enforced the limit). Both have regression tests.
 
 ## 16. Commands
 README "Quick start": `cd backend && .venv/bin/uvicorn app.main:app --port 8787`; `cd web && npm run dev`; tests `cd backend && .venv/bin/pytest`, `cd web && npx playwright test`; eval `cd backend && .venv/bin/python -m evals.run --provider ollama --offline`.

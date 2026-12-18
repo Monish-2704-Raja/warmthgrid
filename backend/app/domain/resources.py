@@ -99,6 +99,7 @@ class StockMovement(BaseModel):
     quarantined_after: int | None = None
     plan_id: str | None = None
     line_id: str | None = None
+    line_ids: list[str] = Field(default_factory=list)  # a dispatch movement covers every line from one stock record
     actor: str
     note: str | None = None
     simulated: bool = True

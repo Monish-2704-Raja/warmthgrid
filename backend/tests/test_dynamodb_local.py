@@ -95,3 +95,9 @@ def test_multi_resource_short_delivery_over_http_on_dynamodb_local(local_client)
     from tests.test_multi_resource import test_api_end_to_end
     client, _ = local_client
     test_api_end_to_end(client)
+
+
+def test_eight_resource_cold_wave_dispatch_on_dynamodb_local(local_client):
+    from tests.test_dynamo import test_eight_resource_cold_wave_dispatch_fits_one_dynamodb_transaction
+    _, repo = local_client
+    test_eight_resource_cold_wave_dispatch_fits_one_dynamodb_transaction(repo)

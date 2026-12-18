@@ -61,7 +61,7 @@ def scenarios(request: Request, pf: Platform = Depends(platform)):
 
 
 class ScenarioSelect(BaseModel):
-    scenario_id: str = Field(pattern=r"^(REAL|LIVE|A|B|C)$")
+    scenario_id: str = Field(pattern=r"^(REAL|LIVE|A|B|C|D|E|F)$")  # every id in SCENARIOS
 
 
 @router.put("/scenario")

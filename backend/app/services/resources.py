@@ -28,7 +28,7 @@ from app.domain.resources import (
 from app.engines import multi_allocation
 from app.engines import resources as engine
 from app.engines.assessment import classify_provenance
-from app.services.repository import ConflictError, NotFoundError
+from app.services.repository import LEDGER_TX_LIMIT, ConflictError, NotFoundError
 
 log = logging.getLogger("warmthgrid.resources")
 OPEN_LINE = ("IN_TRANSIT",)
@@ -392,6 +392,12 @@ class ResourceService:
         if failed:
             raise _vf("deterministic checks failed — re-run the optimiser: "
                       + "; ".join(f"{c.id}: {c.detail}" for c in failed)[:600])
+        src = {(ln.source_id, ln.resource_id) for ln in run.optimised.lines}
+        dispatch_items = 2 * len(src) + 1 + len({sid for sid, rid in src if rid == "blankets"})
+        if dispatch_items > LEDGER_TX_LIMIT:  # approval and dispatch each commit as one transaction
+            raise _vf(f"this plan draws on {len(src)} source stock records; dispatching it would need {dispatch_items} "
+                      f"ledger writes in one transaction (limit {LEDGER_TX_LIMIT}). Re-run the optimiser for fewer "
+                      "resources at a time.")
         names = {x.id: x.name for x in self.repo.list_locations()}
         lines = [DispatchLine(id=f"L{k + 1:02d}", source_id=ln.source_id,
                               source_name=names.get(ln.source_id, ln.source_id), destination_id=ln.destination_id,
@@ -492,18 +498,24 @@ class ResourceService:
                           reviewed_at=plan.reviewed_at.isoformat())
             raise ConflictError("the approval has lapsed; cancel this plan (reservations are released) and re-plan")
         work = dict(recs)
-        moves = []
+        by_record: dict[str, list] = defaultdict(list)
         for ln in plan.lines:
-            sid = stock_id(ln.source_id, ln.resource_id)
-            r = work[sid]
-            if r.reserved < ln.quantity or r.on_hand - r.quarantined < ln.quantity:
+            by_record[stock_id(ln.source_id, ln.resource_id)].append(ln)
+        moves = []
+        # One DISPATCH_OUT per source stock record (listing its lines), not one per line: an eight-resource plan
+        # has 100+ lines, and the whole dispatch must commit in one DynamoDB transaction (at most 100 items).
+        for sid, lns in sorted(by_record.items()):
+            r, q = work[sid], sum(ln.quantity for ln in lns)
+            if r.reserved < q or r.on_hand - r.quarantined < q:
                 raise ConflictError(f"{sid}: reservation missing or stock below the dispatched quantity")
-            work[sid] = r.model_copy(update={"reserved": r.reserved - ln.quantity, "on_hand": r.on_hand - ln.quantity})
-            moves.append(StockMovement(id=_id("MOV"), at=now, kind="DISPATCH_OUT", location_id=ln.source_id,
-                                       resource_id=ln.resource_id, quantity=ln.quantity,
+            work[sid] = r.model_copy(update={"reserved": r.reserved - q, "on_hand": r.on_hand - q})
+            moves.append(StockMovement(id=_id("MOV"), at=now, kind="DISPATCH_OUT", location_id=r.location_id,
+                                       resource_id=r.resource_id, size=r.size, quantity=q,
                                        on_hand_after=work[sid].on_hand, reserved_after=work[sid].reserved,
-                                       plan_id=plan.id, line_id=ln.id, actor=p.user_id, simulated=plan.simulated,
-                                       note=f"in transit to {ln.destination_id}"))
+                                       plan_id=plan.id, line_id=lns[0].id if len(lns) == 1 else None,
+                                       line_ids=[ln.id for ln in lns], actor=p.user_id, simulated=plan.simulated,
+                                       note="in transit to " + ", ".join(
+                                           f"{ln.destination_id} ({ln.quantity})" for ln in lns)[:900]))
         changed = {k: v for k, v in work.items() if v is not recs[k]}
         lines = [ln.model_copy(update={"status": "IN_TRANSIT", "instruction": (
             f"Load {ln.quantity} {engine.CATALOGUE_BY_ID[ln.resource_id].name.lower()} at {ln.source_name}; deliver to "

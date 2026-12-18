@@ -89,7 +89,7 @@ The engines never call the LLM, and the LLM never writes data. The optimiser run
 | `ISSUE` | timestamp#id | Aggregate issue of an ISSUED resource at a site (count only, no person data) |
 | `MRUN` | run id | Multi-resource optimisation run: requirements digest, stages, three strategies, per-resource metrics |
 
-Every write to a location, stock record or plan is conditional on `version`. Ledger changes (stock records, movements, issues, plan and the mirrored blanket figure on the location) commit in one `TransactWriteItems` of at most 100 items.
+Every write to a location, stock record or plan is conditional on `version`. Ledger changes (stock records, movements, issues, plan and the mirrored blanket figure on the location) commit in one `TransactWriteItems` of at most 100 items. The in-memory store enforces the same limit (`LEDGER_TX_LIMIT`), so tests catch a change DynamoDB would refuse.
 
 Migration: on start-up `ResourceService.ensure_ledger()` creates a blanket stock record from each location's existing `stock` with one `MIGRATED` movement, only where no record exists (idempotent). `Location.stock` is kept as a mirror of the ledger blanket figure (on hand − quarantined), so the original blanket pipeline and its API are unchanged. Rollback: the legacy fields are never deleted; removing the `STOCK`/`MOV`/`ISSUE`/`MRUN` items returns the system to its pre-upgrade state. A delivery commits the plan line, the source stock and the destination stock in one `TransactWriteItems`, so either all of them change or none do.
 
@@ -195,9 +195,9 @@ PROPOSED ──approve──▶ APPROVED ──issue──▶ DISPATCHED ──c
 
 | Event | Stock effect |
 |---|---|
-| Propose | None. Refused if the run's verification has errors |
+| Propose | None. Refused if the run's verification has errors, or if dispatching it could not commit in one transaction (2 × source stock records + 1 + blanket sources > 100) |
 | Approve | Source `reserved += qty` (RESERVE), atomically; refused for stale, unknown or unverified sources |
-| Dispatch | Source `on_hand −= qty`, `reserved −= qty` (DISPATCH_OUT); quantity is in transit, not at either site |
+| Dispatch | Source `on_hand −= qty`, `reserved −= qty`; one DISPATCH_OUT per source stock record, listing its plan lines (`line_ids`), so an eight-resource plan of 100+ lines still commits in one transaction. Quantity is in transit, not at either site |
 | Confirm | Destination `on_hand += good + damaged`, `quarantined += damaged` (RECEIVE, RECEIVE_DAMAGED). Line becomes DELIVERED, SHORT or FAILED. Issued resources at street sites become an issue record |
 | Reconcile | Coordinator only: missing quantity RETURNED (back to source) or LOST (movement only) |
 | Cancel | Only before dispatch; releases reservations (RELEASE). After dispatch the only route is reconcile |

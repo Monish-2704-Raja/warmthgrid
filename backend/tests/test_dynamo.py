@@ -119,3 +119,29 @@ def test_multi_resource_ledger_on_dynamodb(ddb):
         ddb.commit_ledger([(r.model_copy(update={"on_hand": 1}), r.version - 1)], [])
     pf.reset_demo(Principal("admin", Role.ADMIN))
     assert sum(r.reserved for r in ddb.list_stock()) == 0 and len(ddb.list_issues()) == 5
+
+
+def test_eight_resource_cold_wave_dispatch_fits_one_dynamodb_transaction(ddb):
+    """Scenario B with all eight resources has 100+ lines. Approval and dispatch must each commit atomically
+    within DynamoDB's 100-item transaction limit (dispatch once needed 140 items and failed on DynamoDB)."""
+    from app.config import Settings
+    from app.domain.models import DispatchStatus, Role
+    from app.domain.resources import DeliveryReceipt, MultiOptimisationRequest
+    from app.engines.weather import WeatherService
+    from app.services.platform import Platform, Principal
+
+    pf = Platform(ddb, WeatherService(Settings(weather_offline=True)))
+    c = Principal("coord-1", Role.COORDINATOR)
+    pf.set_scenario(c, "B")
+    run = pf.resources.optimise(c, MultiOptimisationRequest())
+    plan = pf.resources.create_plan(c, run.id)
+    assert len(plan.lines) > 100 and len({ln.resource_id for ln in plan.lines}) == 8
+    plan = pf.approve(c, plan.id, plan.version, "ok")
+    plan = pf.issue(c, plan.id, plan.version)
+    assert plan.status == DispatchStatus.DISPATCHED
+    out = [m for m in ddb.list_movements(2000) if m.kind == "DISPATCH_OUT" and m.plan_id == plan.id]
+    assert sorted(i for m in out for i in m.line_ids) == sorted(ln.id for ln in plan.lines)
+    assert sum(m.quantity for m in out) == sum(ln.quantity for ln in plan.lines)
+    ln = plan.lines[-1]
+    plan = pf.resources.confirm(c, plan, ln.id, DeliveryReceipt(received_good=ln.quantity))
+    assert plan.status == DispatchStatus.PARTIALLY_DELIVERED

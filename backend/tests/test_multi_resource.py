@@ -10,7 +10,8 @@ import pytest
 from app.data.seed import build_seed
 from app.domain.models import DeliveryConfirm, DispatchStatus, OperationalSettings, Role
 from app.domain.resources import (
-    DeliveryReceipt, IssueCreate, MultiOptimisationRequest, ReconcileAction, ResourceStockCount, StockRecord, stock_id,
+    DeliveryReceipt, IssueCreate, MultiOptimisationRequest, ReconcileAction, ResourceStockCount, StockMovement, StockRecord,
+    stock_id,
 )
 from app.engines import multi_allocation, resources as engine
 from app.engines.weather import WeatherService
@@ -531,3 +532,54 @@ def test_x_integer_check():
     reqs, coords, s = _tiny(0.5)
     p = multi_allocation.build(reqs, coords, {"B": 2.0, "C": 2.0}, s, ["blankets"])
     assert multi_allocation.verify(p, s, np.array([0.5] * len(p.vars)))
+
+
+def test_every_scenario_is_selectable_over_http(client):
+    """The API's scenario selector must accept every scenario the catalogue lists (D, E and F were once refused)."""
+    from app.engines.scenarios import SCENARIOS
+    listed = {s["id"] for s in client.get("/v1/scenarios", headers=VIEWER).json()["data"]["items"]}
+    assert listed == set(SCENARIOS)
+    for sid in sorted(listed):
+        r = client.put("/v1/scenario", json={"scenario_id": sid}, headers=COORD)
+        assert r.status_code == 200, (sid, r.text)
+        assert client.get("/v1/scenarios", headers=VIEWER).json()["data"]["active"] == sid
+    assert client.put("/v1/scenario", json={"scenario_id": "Z"}, headers=COORD).status_code == 400
+    client.put("/v1/scenario", json={"scenario_id": "B"}, headers=COORD)
+
+
+def test_dispatch_movement_per_source_record_lists_its_lines(pf):
+    """Dispatch writes one DISPATCH_OUT per source stock record; together they cover every line exactly once."""
+    pf.set_scenario(C, "B")
+    run, plan = plan_for(pf, ALL8)
+    plan = pf.approve(C, plan.id, plan.version, "ok")
+    plan = pf.issue(C, plan.id, plan.version)
+    out = [m for m in pf.repo.list_movements(5000) if m.kind == "DISPATCH_OUT" and m.plan_id == plan.id]
+    assert len(out) == len({(ln.source_id, ln.resource_id) for ln in plan.lines}) < len(plan.lines)
+    assert sorted(i for m in out for i in m.line_ids) == sorted(ln.id for ln in plan.lines)
+    for m in out:
+        lns = [ln for ln in plan.lines if ln.id in m.line_ids]
+        assert {(ln.source_id, ln.resource_id) for ln in lns} == {(m.location_id, m.resource_id)}
+        assert m.quantity == sum(ln.quantity for ln in lns)
+
+
+def test_plan_too_large_for_one_transaction_is_refused_at_proposal(pf, monkeypatch):
+    """A plan whose dispatch could not commit atomically is refused when proposed, with the reason, not at dispatch."""
+    from app.services import resources as svc
+    pf.set_scenario(C, "B")
+    run = pf.resources.optimise(C, MultiOptimisationRequest(resources=ALL8))
+    monkeypatch.setattr(svc, "LEDGER_TX_LIMIT", 10)
+    with pytest.raises(ValidationFailed, match="one transaction"):
+        pf.resources.create_plan(C, run.id)
+    assert not [p for p in pf.repo.list_plans() if p.run_id == run.id]
+
+
+def test_memory_store_enforces_the_dynamodb_transaction_limit(pf):
+    """The in-memory store refuses a ledger change DynamoDB would refuse, so tests catch it too."""
+    from app.services.repository import LEDGER_TX_LIMIT
+    repo = pf.repo
+    r = repo.list_stock()[0]
+    mv = [StockMovement(id=f"MOV-T{k}", at=_now(), kind="COUNT", location_id=r.location_id,
+                        resource_id=r.resource_id, quantity=0, actor="t") for k in range(LEDGER_TX_LIMIT)]
+    with pytest.raises(ConflictError, match="too large"):
+        repo.commit_ledger([(r, r.version)], mv)
+    assert repo.list_stock()[0].version == r.version
